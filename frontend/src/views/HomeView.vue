@@ -23,7 +23,8 @@
           <a href="#home">{{ copy.nav.home }}</a>
           <router-link to="/pricing">{{ copy.nav.pricing }}</router-link>
           <a href="#faq">{{ copy.nav.faq }}</a>
-          <router-link to="/docs">{{ copy.nav.docs }}</router-link>
+          <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer">{{ copy.nav.docs }}</a>
+          <router-link v-else to="/docs">{{ copy.nav.docs }}</router-link>
         </div>
 
         <div class="nav-actions">
@@ -207,6 +208,7 @@ const appStore = useAppStore()
 
 const siteLogo = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }))
 const siteSubtitle = computed(() => appStore.cachedPublicSettings?.site_subtitle || 'Subscription to API Conversion Platform')
+const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
 const homeContent = computed(() => appStore.cachedPublicSettings?.home_content || '')
 const isHomeContentUrl = computed(() => {
   const content = homeContent.value.trim()

@@ -215,8 +215,19 @@ async function moveDoc(id: string, direction: number) {
 }
 
 watch([() => route.params.slug, visibleDocs], syncRoute, { immediate: true })
-watch(isAdmin, admin => { if (!saving.value) loadDocs(admin) })
-onMounted(() => { loadDocs(false); authStore.checkAuth(); const saved = localStorage.getItem('theme'); if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) { isDark.value = true; document.documentElement.classList.add('dark') }; if (!appStore.publicSettingsLoaded) appStore.fetchPublicSettings() })
+watch(isAdmin, admin => {
+  if (!saving.value) loadDocs(admin)
+})
+onMounted(() => {
+  loadDocs(false)
+  authStore.checkAuth()
+  const saved = localStorage.getItem('theme')
+  if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+    isDark.value = true
+    document.documentElement.classList.add('dark')
+  }
+  if (!appStore.publicSettingsLoaded) appStore.fetchPublicSettings()
+})
 </script>
 
 <style scoped>
