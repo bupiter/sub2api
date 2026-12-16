@@ -1,6 +1,6 @@
 import { normalizeV1Endpoint } from '@/utils/ccswitchImport'
 
-export const DEFAULT_CODEX_MODEL = 'gpt-5.6'
+export const DEFAULT_CODEX_MODEL = 'gpt-6.3-astra'
 
 export type CodexOperatingSystem = 'macos' | 'windows' | 'linux'
 export type CodexAuthMode = 'legacy' | 'api-key'

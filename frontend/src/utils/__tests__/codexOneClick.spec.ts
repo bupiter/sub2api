@@ -47,7 +47,7 @@ describe('codexOneClick', () => {
       'api-key'
     )
 
-    expect(config.content).toContain('model = "gpt-5.6"')
+    expect(config.content).toContain('model = "gpt-6.3-astra"')
     expect(config.content).toContain('base_url = "https://api.example.com/with\\"quote/v1"')
     expect(config.content).toContain('requires_openai_auth = false')
     expect(config.content).toContain('x-openai-actor-authorization')
@@ -83,8 +83,8 @@ describe('codexOneClick', () => {
     expect(encodedConfig).toBeTruthy()
     expect(encodedAuth).toBeTruthy()
     const decodedConfig = atob(encodedConfig!)
-    expect(decodedConfig).toContain('model = "gpt-5.6"')
-    expect(decodedConfig).toContain('review_model = "gpt-5.6"')
+    expect(decodedConfig).toContain('model = "gpt-6.3-astra"')
+    expect(decodedConfig).toContain('review_model = "gpt-6.3-astra"')
     expect(decodedConfig).toContain('wire_api = "responses"')
     expect(decodedConfig).toContain('requires_openai_auth = true')
     expect(decodedConfig).not.toContain('x-openai-actor-authorization')
@@ -93,8 +93,8 @@ describe('codexOneClick', () => {
     const windowsPayloads = [...windows.matchAll(/\[Convert\]::FromBase64String\('([^']+)'\)/g)]
       .map((match) => atob(match[1]))
     expect(windowsPayloads).toHaveLength(2)
-    expect(windowsPayloads[0]).toContain('model = "gpt-5.6"')
-    expect(windowsPayloads[0]).toContain('review_model = "gpt-5.6"')
+    expect(windowsPayloads[0]).toContain('model = "gpt-6.3-astra"')
+    expect(windowsPayloads[0]).toContain('review_model = "gpt-6.3-astra"')
     expect(windowsPayloads[0]).toContain('wire_api = "responses"')
     expect(windowsPayloads[0]).toContain('requires_openai_auth = true')
     expect(JSON.parse(windowsPayloads[1])).toEqual({ OPENAI_API_KEY: 'sk-secret' })

@@ -1,9 +1,10 @@
 import type { GroupPlatform } from '@/types'
 import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 
-export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
+export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.3-astra'
+export const GEMINI_CC_SWITCH_MODEL = 'gemini-4-neon'
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
-export const CLAUDE_CC_SWITCH_MODEL = 'claude-sonnet-5'
+export const CLAUDE_CC_SWITCH_MODEL = 'claude-opus-5-5'
 
 export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket'
 
@@ -129,7 +130,16 @@ function normalizeBaseEndpoint(baseUrl: string): string {
 }
 
 function defaultAdditiveModel(platform: GroupPlatform | undefined | null): string {
-  return platform === 'grok' ? GROK_CC_SWITCH_MODEL : OPENAI_CC_SWITCH_CODEX_MODEL
+  switch (platform) {
+    case 'grok':
+      return GROK_CC_SWITCH_MODEL
+    case 'gemini':
+      return GEMINI_CC_SWITCH_MODEL
+    case 'anthropic':
+      return CLAUDE_CC_SWITCH_MODEL
+    default:
+      return OPENAI_CC_SWITCH_CODEX_MODEL
+  }
 }
 
 function resolveLegacyApp(
@@ -204,12 +214,13 @@ export function resolveCcSwitchImportConfig(
       model = defaultAdditiveModel(platform)
       break
     case 'claude':
-      if (explicitApp) model = CLAUDE_CC_SWITCH_MODEL
+      model = CLAUDE_CC_SWITCH_MODEL
       // Antigravity has a dedicated path for its Claude/Gemini clients.
       if (platform === 'antigravity') endpoint = `${normalizedBase}/antigravity`
       else if (preserveLegacyEndpoint) endpoint = baseUrl
       break
     case 'gemini':
+      model = GEMINI_CC_SWITCH_MODEL
       // Antigravity has a dedicated path for its Claude/Gemini clients.
       if (platform === 'antigravity') endpoint = `${normalizedBase}/antigravity`
       else if (preserveLegacyEndpoint) endpoint = baseUrl
