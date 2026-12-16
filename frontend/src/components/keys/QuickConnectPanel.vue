@@ -372,7 +372,6 @@ const fallbackKey = computed<QuickConnectKey | null>(() => props.availableKeys =
   ? { id: props.initialKeyId ?? -1, name: props.keyName, key: props.apiKey, status: 'active', group_id: -1, group: { platform: props.platform } as ApiKey['group'] }
   : null)
 const currentKey = computed<QuickConnectKey | null>(() => selectableKeys.value.find((key) => key.id === selectedKeyId.value) || fallbackKey.value)
-const singleSelectedKey = computed(() => !!currentKey.value && (props.availableKeys === undefined || (selectableKeys.value.length === 1 && selectableKeys.value[0].id === currentKey.value.id)))
 function keySuffix(key: string): string { return key.length > 4 ? key.slice(-4) : '••••' }
 const keyOptions = computed(() => selectableKeys.value.map(key => ({
   value: key.id,
