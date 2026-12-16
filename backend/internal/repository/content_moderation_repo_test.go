@@ -242,13 +242,15 @@ func TestBuildContentModerationLogWhere_BlockedIncludesAllBlockActions(t *testin
 	require.NotContains(t, sql, "l.action = 'block'")
 }
 
-func TestBuildContentModerationLogWhere_ErrorUsesAuditStatusAndExcludesLegacyCyberBody(t *testing.T) {
+func TestBuildContentModerationLogWhere_ErrorUsesAuditStatusAndExcludesLegacyAndImageSafety(t *testing.T) {
 	where, args := buildContentModerationLogWhere(service.ContentModerationLogFilter{Result: "error"})
 
 	require.Empty(t, args)
 	sql := strings.Join(where, " AND ")
 	require.Contains(t, sql, "l.audit_status = 'error'")
 	require.Contains(t, sql, "l.action <> 'cyber_policy'")
+	require.Contains(t, sql, "l.error <> ''")
+	require.Contains(t, sql, "l.action <> '"+service.ContentModerationActionImageSafety+"'")
 	require.NotEqual(t, "l.id IS NOT NULL AND l.error <> ''", sql)
 }
 

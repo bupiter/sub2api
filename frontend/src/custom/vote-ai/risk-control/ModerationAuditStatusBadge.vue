@@ -38,6 +38,10 @@ const props = withDefaults(defineProps<{
 const { t } = useI18n()
 
 const normalizedStatus = computed<ContentModerationAuditStatus>(() => {
+  // Official: image_safety stores the upstream rejection in `error`; it is a log-only hit, not an audit failure.
+  if (props.action === 'image_safety') {
+    return 'success'
+  }
   if (props.status === 'success' || props.status === 'skipped' || props.status === 'incomplete' || props.status === 'error') {
     return props.status
   }
@@ -51,6 +55,7 @@ const label = computed(() => {
   if (normalizedStatus.value === 'incomplete') return t('admin.riskControl.auditStatusIncomplete')
   if (normalizedStatus.value === 'error') return t('admin.riskControl.auditStatusError')
   if (props.action === 'cyber_policy') return t('admin.riskControl.action.cyberPolicy')
+  if (props.action === 'image_safety') return t('admin.riskControl.action.imageSafety')
   if (props.action === 'keyword_block') return t('admin.riskControl.action.keywordBlock')
   if (props.action === 'hash_block') return t('admin.riskControl.action.hashBlock')
   if (props.action === 'block') return t('admin.riskControl.action.block')
@@ -66,6 +71,7 @@ const badgeClass = computed(() => {
   if (props.action === 'block' || props.action === 'keyword_block' || props.action === 'hash_block' || props.action === 'cyber_policy') {
     return 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
   }
+  if (props.action === 'image_safety') return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300'
   if (props.action === 'observe') return 'bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300'
   if (props.flagged) return 'bg-pink-100 text-pink-700 dark:bg-pink-900/30 dark:text-pink-300'
   return 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'

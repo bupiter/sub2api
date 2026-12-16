@@ -165,4 +165,15 @@ describe('custom page open button', () => {
     expect(wrapper.find('iframe').exists()).toBe(false)
     expect(wrapper.get('.markdown-page-content h1').text()).toBe('Guide')
   })
+
+  it('skips iframe and renders a clean direct external link when open_in_new_tab is enabled', () => {
+    appStore.cachedPublicSettings.custom_menu_items = [
+      { id: 'docs', label: 'Recharge', url: 'https://wzyp.cn/shop/NW7XCXK8', open_in_new_tab: true },
+    ]
+    const wrapper = mountPage()
+    expect(wrapper.find('iframe').exists()).toBe(false)
+    const link = wrapper.get<HTMLAnchorElement>('a[target="_blank"]')
+    expect(link.attributes('href')).toBe('https://wzyp.cn/shop/NW7XCXK8')
+    expect(link.attributes('rel')).toBe('noopener noreferrer')
+  })
 })

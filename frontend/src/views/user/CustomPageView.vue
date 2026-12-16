@@ -93,6 +93,32 @@
           </div>
         </div>
 
+        <!-- External direct-open mode (skips iframe) -->
+        <div v-else-if="externalDirectUrl" class="flex h-full items-center justify-center p-10 text-center">
+          <div class="max-w-md">
+            <div
+              class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary-50 dark:bg-primary-900/20"
+            >
+              <Icon name="externalLink" size="lg" class="text-primary-600 dark:text-primary-400" />
+            </div>
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-white">
+              {{ menuItem?.label }}
+            </h3>
+            <p class="mt-2 break-all text-sm text-gray-500 dark:text-dark-400">
+              {{ externalDirectUrl }}
+            </p>
+            <a
+              :href="externalDirectUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-primary mt-5 inline-flex items-center gap-2"
+            >
+              <Icon name="externalLink" size="sm" :stroke-width="2" />
+              {{ t('customPage.openInNewTab') }}
+            </a>
+          </div>
+        </div>
+
         <!-- Iframe embed mode -->
         <div v-else ref="embedShell" class="custom-embed-shell">
           <a
@@ -138,6 +164,7 @@ import AppLayout from '@/components/layout/AppLayout.vue'
 import Icon from '@/components/icons/Icon.vue'
 import { buildApiUrl } from '@/api/client'
 import { buildEmbeddedUrl, detectTheme } from '@/utils/embedded-url'
+import { sanitizeUrl } from '@/utils/url'
 import { createCanvasKeyBridge, trustedCanvasUrl } from '@/custom/vote-ai/canvas-key-bridge'
 import { keysAPI } from '@/api/keys'
 import { marked } from 'marked'
@@ -271,6 +298,10 @@ const isValidUrl = computed(() => {
   if (isMarkdownMode.value) return false
   const url = embeddedUrl.value
   return url.startsWith('http://') || url.startsWith('https://')
+})
+const externalDirectUrl = computed(() => {
+  if (!menuItem.value || isMarkdownMode.value || !menuItem.value.open_in_new_tab) return ''
+  return sanitizeUrl(menuItem.value.url)
 })
 watch(embeddedUrl, () => canvasBridge.reset())
 

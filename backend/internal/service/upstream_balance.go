@@ -130,7 +130,7 @@ func (s *UpstreamBillingProbeService) fetchUpstreamBalance(ctx context.Context, 
 	}
 	req.Header.Set("Accept", "application/json")
 	if authenticated {
-		account.ApplyHeaderOverrides(req.Header)
+		account.ApplyHeaderOverrides(req.Context(), req.Header)
 		req.Header.Set("Authorization", "Bearer "+account.GetCredential("api_key"))
 	}
 	proxy := ""

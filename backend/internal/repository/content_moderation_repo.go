@@ -566,7 +566,10 @@ func buildContentModerationLogWhere(filter service.ContentModerationLogFilter) (
 	case "pass", "allow":
 		where = append(where, "l.flagged = FALSE AND (l.audit_status = 'success' OR (l.audit_status = '' AND l.error = ''))")
 	case "error":
-		where = append(where, "(l.audit_status = 'error' OR (l.audit_status = '' AND l.action <> 'cyber_policy' AND l.error <> ''))")
+		// image_safety keeps the upstream rejection in error; it is a hit, not an
+		// audit failure. Literal must match service.ContentModerationActionImageSafety.
+		// cyber_policy is likewise excluded (custom). Prefer audit_status when set.
+		where = append(where, "(l.audit_status = 'error' OR (l.audit_status = '' AND l.action <> 'cyber_policy' AND l.action <> 'image_safety' AND l.error <> ''))")
 	}
 	if filter.GroupID != nil {
 		add("l.group_id = $%d", *filter.GroupID)

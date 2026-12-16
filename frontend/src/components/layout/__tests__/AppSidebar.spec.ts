@@ -80,3 +80,24 @@ describe('AppSidebar subscription feature flag', () => {
     expect(componentSource).toMatch(/path: '\/purchase'[^\n]*label: purchaseNavLabel\.value/)
   })
 })
+
+describe('AppSidebar MCP entry', () => {
+  it('uses the MCP logo and shows the entry only when the deployment enables MCP', () => {
+    expect(componentSource).toContain("render: () => h(Icon, { name: 'mcp' })")
+    expect(componentSource).toContain('const flagMCP = makeSidebarFlag(FeatureFlags.mcp)')
+    expect(componentSource).toMatch(/path: '\/settings\/mcp'[^\n]*icon: MCPIcon, featureFlag: flagMCP/)
+    expect(componentSource).toMatch(/if \(flagMCP\(\)\) filtered\.push\(\{ path: '\/settings\/mcp'[^\n]*icon: MCPIcon/)
+    expect(componentSource).not.toMatch(/path: '\/settings\/mcp'[^\n]*PluginIcon/)
+  })
+})
+
+describe('AppSidebar custom menu open_in_new_tab support', () => {
+  it('renders custom menu items flagged with open_in_new_tab as external anchor links', () => {
+    expect(componentSource).toContain('function buildCustomNavItem(item: CustomMenuItem): NavItem')
+    expect(componentSource).toContain('item.open_in_new_tab ? sanitizeUrl(item.url)')
+    expect(componentSource).toContain('v-if="item.externalHref"')
+    expect(componentSource).toContain('v-else-if="item.externalHref"')
+    expect(componentSource).toContain('target="_blank"')
+    expect(componentSource).toContain('rel="noopener noreferrer"')
+  })
+})

@@ -97,6 +97,7 @@ vi.mock("@/api", () => ({
       getStreamTimeoutSettings,
       getRectifierSettings,
       getBetaPolicySettings,
+      getRegistrationEmailBlacklist: vi.fn().mockResolvedValue({ emails: [], max: 20000 }),
     },
     accounts: {
       getUpstreamBillingProbeSettings,
@@ -752,6 +753,31 @@ describe("admin SettingsView payment visible method controls", () => {
       custom_menu_items: [
         { ...menuItems[0], hide_open_button: true },
         { ...menuItems[1], hide_open_button: false },
+      ],
+    }));
+    wrapper.unmount();
+  });
+
+  it("loads and saves the open_in_new_tab flag for each custom menu", async () => {
+    const menuItems = [
+      { id: "canvas", label: "Canvas", url: "https://canvas.vote520.com", icon_svg: "", visibility: "user", sort_order: 0 },
+      { id: "shop", label: "Shop", url: "https://wzyp.cn/shop/NW7XCXK8", icon_svg: "", visibility: "user", sort_order: 1, open_in_new_tab: true },
+    ];
+    getSettings.mockResolvedValue({ ...baseSettingsResponse, custom_menu_items: menuItems });
+    const wrapper = mountView();
+    await flushPromises();
+
+    const toggles = wrapper.findAll<HTMLInputElement>('[data-testid="custom-menu-open-in-new-tab"]');
+    expect(toggles.map(toggle => toggle.element.checked)).toEqual([false, true]);
+    await toggles[0].setValue(true);
+    await toggles[1].setValue(false);
+    await wrapper.find("form").trigger("submit.prevent");
+    await flushPromises();
+
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      custom_menu_items: [
+        { ...menuItems[0], open_in_new_tab: true },
+        { ...menuItems[1], open_in_new_tab: false },
       ],
     }));
     wrapper.unmount();
