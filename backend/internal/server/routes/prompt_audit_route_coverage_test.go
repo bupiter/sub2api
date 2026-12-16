@@ -46,19 +46,17 @@ func TestEveryGatewayPOSTRouteIsClassifiedForPromptAuditCoverage(t *testing.T) {
 		"/videos/generations":       {"grok_media.go"},
 		"/videos/edits":             {"grok_media.go"},
 		"/videos/extensions":        {"grok_media.go"},
-		"/media/videos":             {"../custom/business/media/handler.go"},
 		"/models/*modelAction":      {"gemini_v1beta_handler.go"},
-		"/messages/count_tokens":    {"gateway_handler.go", "openai_gateway_count_tokens.go"},
 		"/cachedContents":           {"gemini_cached_contents_handler.go"},
 		"/tts":                      {"grok_audio.go"},
 		"/web_search":               {"gateway_web_search.go"},
 		"/x_search":                 {"gateway_web_search.go"},
 	}
 	excluded := map[string]string{
+		"/messages/count_tokens":     "tokenization only; it does not execute a model request",
 		"/images/batches/:id/cancel": "control-plane cancellation with no user prompt",
-		"/stt":                       "speech transcription does not contain a text-generation prompt",
+		"/stt":                       "speech transcription is not a text-generation prompt",
 		"/custom-voices":             "voice profile management has no model prompt",
-		"/media/files":               "reference image upload has no text prompt",
 	}
 
 	unclassified := make([]string, 0)
@@ -105,7 +103,7 @@ func TestResponsesWebSocketHasFirstAndSubsequentTurnPromptGates(t *testing.T) {
 	wsSource := string(handlerSource)[wsStart:]
 	require.Less(t,
 		strings.Index(wsSource, `"first_turn"`),
-		strings.Index(wsSource, `TryAcquireUserSlotForAPIKey`),
+		strings.Index(wsSource, `acquireOpenAIWSUserSlot(`),
 		"the first response.create gate must precede per-request user/account slots",
 	)
 }

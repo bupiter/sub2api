@@ -70,7 +70,7 @@ func (cfg *ContentModerationConfig) engineProfile(engine string) *ContentModerat
 		}
 		p = *cfg.TypeSafe
 	} else {
-		p = ContentModerationEngineConfig{BaseURL: cfg.BaseURL, Model: cfg.Model, ProxyID: cfg.ProxyID, APIKeys: normalizeModerationAPIKeys(append(append([]string(nil), cfg.APIKeys...), cfg.APIKey)), TimeoutMS: cfg.TimeoutMS, RetryCount: cfg.RetryCount, Thresholds: cfg.Thresholds}
+		p = ContentModerationEngineConfig{BaseURL: cfg.BaseURL, Model: cfg.Model, ProxyID: cfg.ProxyID, APIKeys: cfg.apiKeys(), TimeoutMS: cfg.TimeoutMS, RetryCount: cfg.RetryCount, Thresholds: cfg.Thresholds}
 	}
 	p.ProxyID = cloneInt64Ptr(p.ProxyID)
 	p.APIKeys = append([]string(nil), p.APIKeys...)
@@ -88,10 +88,6 @@ func (cfg *ContentModerationConfig) applyEngineProfile(p *ContentModerationEngin
 func (cfg *ContentModerationConfig) effectiveEngine(engine string) *ContentModerationConfig {
 	out := cloneContentModerationConfig(cfg)
 	out.Engine = moderationEngine(engine)
-	if cfg.AuditProvider == ContentModerationProviderAIChat {
-		out.Engine = ContentModerationEngineOpenAI
-		return out
-	}
 	out.applyEngineProfile(cfg.engineProfile(out.Engine))
 	return out
 }
@@ -149,7 +145,6 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 	}
 	check := cloneContentModerationConfig(cfg)
 	check.Engine = engine
-	check.AuditProvider = ContentModerationProviderOpenAIModerations
 	check.applyEngineProfile(p)
 	if err := s.validateConfig(ctx, check); err != nil {
 		return err
@@ -163,16 +158,20 @@ func (s *ContentModerationService) updateEngineProfile(ctx context.Context, cfg 
 	return nil
 }
 
-func (s *ContentModerationService) engineConfigView(cfg *ContentModerationConfig) *ContentModerationConfigView {
+func (s *ContentModerationService) engineConfigViewWithContext(ctx context.Context, cfg *ContentModerationConfig) (*ContentModerationConfigView, error) {
+	excludedAccounts, err := s.resolveExcludedAccountsView(ctx, cfg.ExcludedAccountIDs)
+	if err != nil {
+		return nil, err
+	}
 	view := s.configView(cfg.effectiveEngine(cfg.Engine))
-	view.Engine = cfg.Engine
+	view.ExcludedAccounts = excludedAccounts
 	view.EngineConfigs = map[string]*ContentModerationConfigView{}
 	for _, engine := range []string{ContentModerationEngineOpenAI, ContentModerationEngineTypeSafe} {
-		engineCfg := cloneContentModerationConfig(cfg)
-		engineCfg.AuditProvider = ContentModerationProviderOpenAIModerations
-		view.EngineConfigs[engine] = s.configView(engineCfg.effectiveEngine(engine))
+		subView := s.configView(cfg.effectiveEngine(engine))
+		subView.ExcludedAccounts = excludedAccounts
+		view.EngineConfigs[engine] = subView
 	}
-	return view
+	return view, nil
 }
 
 func scopedModerationKeyHash(key string, engine ...string) string {

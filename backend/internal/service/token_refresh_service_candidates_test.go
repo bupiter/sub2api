@@ -78,7 +78,7 @@ func (r *tokenRefreshCandidateRepo) GetByID(_ context.Context, id int64) (*Accou
 			return snapshotOAuthRefreshAccount(&r.accounts[i]), nil
 		}
 	}
-	return nil, ErrAccountNotFound
+	return nil, errors.New("account not found")
 }
 
 func (r *tokenRefreshCandidateRepo) UpdateCredentials(_ context.Context, id int64, _ map[string]any) error {

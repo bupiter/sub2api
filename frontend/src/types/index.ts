@@ -192,10 +192,8 @@ export interface CustomMenuItem {
   url: string
   page_slug?: string
   hide_open_button?: boolean
-  open_in_new_tab?: boolean
   visibility: 'user' | 'admin'
   sort_order: number
-  pass_user_context?: boolean
 }
 
 export interface CustomEndpoint {
@@ -597,7 +595,6 @@ export interface Group {
   long_context_pricing_enabled: boolean
   // 图片生成计费配置
   allow_image_generation: boolean
-  image_only?: boolean // Public capability summary; not the administrator model allowlist.
   allow_batch_image_generation: boolean
   image_count_billing: boolean
   image_rate_independent: boolean
@@ -690,6 +687,8 @@ export interface CodexModelsManifestConfig {
   enabled: boolean
   account_ids: number[]
   fallback_to_scheduler: boolean
+  // Keep upstream-hidden Codex automatic modes (codex-auto-*) in the manifest.
+  keep_hidden_auto_modes?: boolean
 }
 
 export type CompositeRouteMatchType = 'exact' | 'prefix'
@@ -704,7 +703,7 @@ export type CompositeRouteEndpoint =
   | 'images'
   | 'gemini'
 
-export type CompositeRouteSource = 'route' | 'detector' | string
+export type CompositeRouteSource = 'route' | 'account_model' | 'account_pool' | 'detector' | string
 
 export interface CompositeModelRoute {
   id: number
@@ -744,6 +743,7 @@ export interface CompositeRouteDecision {
   public_model: string
   target_platform: Exclude<GroupPlatform, 'composite'> | ''
   upstream_model: string
+  candidate_platforms?: Array<Exclude<GroupPlatform, 'composite'>>
   endpoint: CompositeRouteEndpoint
   route?: CompositeModelRoute
   reason?: string
@@ -948,7 +948,7 @@ export interface UpdateGroupRequest {
 // ==================== Account & Proxy Types ====================
 
 /** 前端内置专属界面（图标、配色、表单等）的平台。 */
-export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'grok' | 'seedance' | 'kimi' | 'zhipu' | 'deepseek' | 'minimax' | 'opencode_go' | 'typesafe' | 'command_code' | 'cline'
+export type KnownAccountPlatform = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'grok' | 'kimi' | 'zhipu' | 'deepseek' | 'minimax' | 'opencode_go' | 'typesafe' | 'command_code' | 'cline' | 'ollama_cloud'
 /**
  * 账号平台：内置平台，或后端平台清单中新登记的平台（任意字符串）。
  * `string & {}` 保留内置平台的字面量补全。
@@ -1186,6 +1186,12 @@ export interface OllamaCloudUsageSnapshot {
 export interface OllamaCloudUsageState {
   account_id: number
   eligible: boolean
+  /** eligible=false 的原因码（后端 EligibleReason，"" 缺省表示合格）。 */
+  eligible_reason?: 'platform_not_eligible' | 'wrong_account_type' | 'unsupported_base_url'
+  /** 双额度模式：legacy=5h/7d 滚动窗口，credits=月度美元信用池；非 ollama_cloud 平台缺省。 */
+  mode?: 'ollama_legacy' | 'ollama_credits'
+  /** credits 模式的月度信用池（USD，credentials.monthly_credit_usd）；未录入时缺省。 */
+  monthly_credit_usd?: number
   configured: boolean
   auto_refresh_enabled: boolean
   encryption_key_configured: boolean
@@ -1303,6 +1309,8 @@ export interface Account {
     }
     codex_referral_snapshot?: import('./openaiReferrals').OpenAIReferralEligibility | null
     auto_reset_credit_enabled?: boolean
+    auto_reset_credit_5h_disabled?: boolean
+    auto_reset_credit_7d_disabled?: boolean
     auto_reset_credit_5h_threshold?: number
     auto_reset_credit_7d_threshold?: number
     codex_auto_reset_credit_state?: {
@@ -1370,7 +1378,6 @@ export interface Account {
   // TLS指纹伪装（仅 Anthropic OAuth/SetupToken 账号有效）
   enable_tls_fingerprint?: boolean | null
   tls_fingerprint_profile_id?: number | null
-  tls_fingerprint_router_id?: number | null
 
   // 会话ID伪装（仅 Anthropic OAuth/SetupToken 账号有效）
   // 启用后将在15分钟内固定 metadata.user_id 中的 session ID
@@ -1563,9 +1570,9 @@ export interface AccountUsageInfo {
   // 状态标记（后端自动推导）
   needs_verify?: boolean    // 需要人工验证（forbidden_type=validation）
   is_banned?: boolean       // 账号被封（forbidden_type=violation）
-  needs_reauth?: boolean    // token 失效需重新授权（401）
+  needs_reauth?: boolean    // 已确认需要重新授权
 
-  // 机器可读错误码：forbidden / unauthenticated / rate_limited / network_error
+  // 机器可读错误码：forbidden / unauthenticated / access_token_expired / rate_limited / network_error
   error_code?: string
 
   error?: string            // usage 获取失败时的错误信息
@@ -1598,7 +1605,6 @@ export interface CodexUsageSnapshot {
 
 export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
 export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions'
-export type OpenAIPromptCacheMode = 'off' | 'key_only' | 'gpt56_explicit'
 export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings' | 'seedance'
 
 export interface OpenAICompactState {

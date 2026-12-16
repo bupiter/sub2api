@@ -2,12 +2,10 @@ package service
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -212,27 +210,13 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 
 	promptCacheKey = strings.TrimSpace(promptCacheKey)
 	compatPromptCacheInjected := false
-	cacheDiagnostics := openAIPromptCacheDiagnostics{Mode: openai_compat.PromptCacheModeOff, KeySource: "none"}
-	apiKeyPromptCacheEnabled := true
-	if account.IsOpenAIApiKey() {
-		// Preserve the legacy automatic key when no account mode is configured;
-		// an explicit `off` value is the opt-out introduced by the compatibility
-		// setting.
-		if rawMode, configured := account.Extra[openai_compat.ExtraKeyPromptCacheMode]; configured {
-			apiKeyPromptCacheEnabled = openai_compat.ResolvePromptCacheMode(map[string]any{openai_compat.ExtraKeyPromptCacheMode: rawMode}) != openai_compat.PromptCacheModeOff
-		}
-	}
-	if promptCacheKey == "" && !isResponsesShape && (account.UsesOpenAICodexProtocol() || account.IsOpenAIApiKey()) && apiKeyPromptCacheEnabled && shouldAutoInjectPromptCacheKeyForCompat(upstreamModel) {
+	if promptCacheKey == "" && !isResponsesShape && (account.UsesOpenAICodexProtocol() || account.IsOpenAIApiKey()) && shouldAutoInjectPromptCacheKeyForCompat(upstreamModel) {
 		promptCacheKey = deriveCompatPromptCacheKey(&chatReq, upstreamModel)
 		compatPromptCacheInjected = promptCacheKey != ""
 		if compatPromptCacheInjected && account.IsOpenAIApiKey() {
 			promptCacheKey = isolateOpenAISessionID(getAPIKeyIDFromContext(c), promptCacheKey)
 			compatPromptCacheTenantIsolated = true
 		}
-	}
-	if account.IsOpenAIApiKey() {
-		// CUSTOM(VOTE-AI-OPENAI-PROMPT-CACHE): opt-in API-key account augmentation.
-		promptCacheKey, cacheDiagnostics = resolveOpenAIAPIKeyPromptCacheKey(c, account, body, &chatReq, upstreamModel, promptCacheKey)
 	}
 
 	// 3. Build the upstream (Responses API) body.
@@ -248,10 +232,9 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	// to the resolved upstream model. The downstream codex OAuth transform will
 	// still normalize store/stream/instructions/etc.
 	var (
-		responsesReq   *apicompat.ResponsesRequest
-		responsesBody  []byte
-		cacheRetryBody []byte
-		err            error
+		responsesReq  *apicompat.ResponsesRequest
+		responsesBody []byte
+		err           error
 	)
 	if isResponsesShape {
 		responsesBody, err = sjson.SetBytes(body, "model", upstreamModel)
@@ -282,7 +265,6 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		if effort := gjson.GetBytes(responsesBody, "reasoning.effort").String(); effort != "" {
 			responsesReq.Reasoning = &apicompat.ResponsesReasoning{Effort: effort}
 		}
-		cacheRetryBody = append([]byte(nil), responsesBody...)
 	} else {
 		// Normal path: convert Chat Completions → Responses.
 		// ChatCompletionsToResponses always sets Stream=true (upstream always streams).
@@ -293,18 +275,6 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		}
 		responsesReq.Model = upstreamModel
 		normalizeResponsesRequestServiceTier(responsesReq)
-		cacheRetryBody, err = json.Marshal(responsesReq)
-		if err != nil {
-			return nil, fmt.Errorf("marshal cache fallback responses request: %w", err)
-		}
-		if account.IsOpenAIApiKey() {
-			if existing := strings.TrimSpace(responsesReq.PromptCacheKey); existing == "" {
-				responsesReq.PromptCacheKey = strings.TrimSpace(promptCacheKey)
-			}
-			if err := applyGPT56ExplicitPromptCache(responsesReq, &cacheDiagnostics); err != nil {
-				return nil, fmt.Errorf("apply GPT-5.6 prompt cache: %w", err)
-			}
-		}
 		responsesBody, err = json.Marshal(responsesReq)
 		if err != nil {
 			return nil, fmt.Errorf("marshal responses request: %w", err)
@@ -326,21 +296,6 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		logFields = append(logFields,
 			zap.Bool("compat_prompt_cache_key_injected", true),
 			zap.String("compat_prompt_cache_key_sha256", hashSensitiveValueForLog(promptCacheKey)),
-		)
-	}
-	if account.IsOpenAIApiKey() {
-		logFields = append(logFields,
-			zap.String("prompt_cache_mode", string(cacheDiagnostics.Mode)),
-			zap.String("prompt_cache_key_source", cacheDiagnostics.KeySource),
-			zap.String("prompt_cache_key_hash", cacheDiagnostics.KeyHash),
-			zap.Int("prompt_cache_breakpoint_count", cacheDiagnostics.BreakpointCount),
-			zap.String("prompt_cache_options_mode", cacheDiagnostics.OptionsMode),
-			zap.Bool("cache_fields_auto_injected", cacheDiagnostics.CacheFieldsAutoInjected),
-			zap.Bool("cache_field_retry_stripped", false),
-			zap.String("inbound_endpoint", "/v1/chat/completions"),
-			zap.String("upstream_endpoint", "/v1/responses"),
-			zap.Int64("upstream_account_id", account.ID),
-			zap.String("final_upstream_model", upstreamModel),
 		)
 	}
 	logger.L().Debug("openai chat_completions: model mapping applied", logFields...)
@@ -395,12 +350,21 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 				}
 			}
 		}
-		if !cacheDiagnostics.CacheFieldsAutoInjected {
-			cacheRetryBody = append(cacheRetryBody[:0], responsesBody...)
-		}
 	}
 
-	// 4b. Apply OpenAI fast policy (may filter service_tier or block the request).
+	// 4b. Apply post-mapping GPT-6.3 Persistent ceiling, sampling cleanup, and OpenAI fast policy.
+	if cappedBody, changed, policyErr := enforceOpenAIGPT63PersistentCeilingFromContext(ctx, account, upstreamModel, responsesBody); policyErr != nil {
+		if IsReasoningEffortPolicyDenied(policyErr) {
+			MarkOpsClientBusinessLimited(c, OpsClientBusinessLimitedReasonLocalPolicyDenied)
+			writeChatCompletionsError(c, http.StatusForbidden, "permission_error", policyErr.Error())
+		}
+		return nil, policyErr
+	} else if changed {
+		responsesBody = cappedBody
+		if responsesReq != nil && responsesReq.Reasoning != nil {
+			responsesReq.Reasoning.Effort = gjson.GetBytes(responsesBody, "reasoning.effort").String()
+		}
+	}
 	responsesBody, _, err = normalizeGPT6ResponsesSampling(responsesBody, upstreamModel)
 	if err != nil {
 		return nil, err
@@ -415,13 +379,13 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 		return nil, policyErr
 	}
 	responsesBody = updatedBody
-	if cacheDiagnostics.CacheFieldsAutoInjected && len(cacheRetryBody) > 0 {
-		cacheRetryBody, policyErr = s.applyOpenAIFastPolicyToBody(ctx, account, upstreamModel, cacheRetryBody)
-		if policyErr != nil {
-			return nil, policyErr
-		}
-	}
 	responsesReq.ServiceTier = normalizedOpenAIServiceTierValue(gjson.GetBytes(responsesBody, "service_tier").String())
+
+	// Ollama Cloud 原生 Responses 出站 clamp：与 /v1/responses 入站路径（Forward）同一
+	// 判据（实际 Responses 上游为 ollama.com + 映射后的出站模型为 DeepSeek 系），在此
+	// 转换路径（Chat Completions 入站 → Responses 出站）独立补齐，模型映射与服务层
+	// 改写全部完成后、构建上游请求前最后一次改写 body。
+	responsesBody = ollamaCloudClampResponsesMaxOutputTokensBody(account, upstreamModel, responsesBody)
 
 	// 5. Get access token
 	token, _, err := s.GetAccessToken(ctx, account)
@@ -456,41 +420,14 @@ func (s *OpenAIGatewayService) forwardAsChatCompletions(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account, c)
+	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
 	}
-	if resp.StatusCode >= 400 && cacheDiagnostics.CacheFieldsAutoInjected && len(cacheRetryBody) > 0 {
-		respBody := s.readUpstreamErrorBody(resp)
+	defer func() {
+		cancelUpstream()
 		_ = resp.Body.Close()
-		if isAutoPromptCacheFieldRejection(resp.StatusCode, respBody) {
-			cacheDiagnostics.RetryStripped = true
-			fallbackPromptCacheKey := strings.TrimSpace(chatReq.PromptCacheKey)
-			fallbackCtx, releaseFallbackCtx := detachUpstreamContext(ctx)
-			fallbackReq, buildErr := s.buildUpstreamRequest(fallbackCtx, c, account, cacheRetryBody, token, true, fallbackPromptCacheKey, false)
-			releaseFallbackCtx()
-			if buildErr != nil {
-				return nil, fmt.Errorf("build prompt-cache compatibility retry: %w", buildErr)
-			}
-			if fallbackPromptCacheKey != "" {
-				apiKeyID := getAPIKeyIDFromContext(c)
-				fallbackReq.Header.Set("session_id", generateSessionUUID(isolateOpenAISessionID(apiKeyID, fallbackPromptCacheKey)))
-			}
-			logger.L().Info("openai chat_completions: retrying without auto-injected prompt cache fields",
-				zap.Int64("account_id", account.ID),
-				zap.String("prompt_cache_mode", string(cacheDiagnostics.Mode)),
-				zap.Bool("cache_field_retry_stripped", true),
-			)
-			resp, err = s.doOpenAIUpstream(fallbackReq, proxyURL, account, c)
-			if err != nil {
-				return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, false)
-			}
-			promptCacheKey = fallbackPromptCacheKey
-		} else {
-			resp.Body = io.NopCloser(bytes.NewReader(respBody))
-		}
-	}
-	defer func() { cancelUpstream(); _ = resp.Body.Close() }()
+	}()
 
 	// 8. Handle error response with failover
 	if resp.StatusCode >= 400 {

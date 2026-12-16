@@ -176,11 +176,11 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		account := selection.Account
-		if identity.BeforeAccountForward != nil {
-			if admissionErr := identity.BeforeAccountForward(ctx, account); admissionErr != nil {
+		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
+			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
-				return nil, admissionErr
 			}
+			return nil, modErr
 		}
 		leaseID := generateRequestID()
 		acquired, acquireErr := liveCache.AcquireLiveLease(

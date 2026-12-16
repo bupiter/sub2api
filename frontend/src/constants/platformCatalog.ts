@@ -9,7 +9,7 @@ import builtinCatalog from './platformCatalog.builtin.json'
  * 生成并校验与后端一致；前端随后端一同构建发布，无需运行时拉取。
  */
 
-export type PlatformGateway = 'anthropic' | 'openai' | 'gemini' | 'antigravity' | 'media'
+export type PlatformGateway = 'anthropic' | 'openai' | 'gemini' | 'antigravity'
 export type ProviderRouting = 'by_inbound' | 'by_model'
 export type ProviderNativeProtocol = 'chat_completions' | 'anthropic' | 'responses'
 
@@ -30,6 +30,7 @@ export interface ProviderModeInfo {
 
 export interface ProviderProfileInfo {
   default_mode: string
+  default_api_protocol?: string
   routing: ProviderRouting
   responses_path?: string
   /** 上游 /models 为每个模型给出 supported_endpoints，按模型分流时未命中规则的模型据此选协议。 */
@@ -74,11 +75,6 @@ export function listPlatforms(): PlatformSpec[] {
 
 export function listPlatformIds(): string[] {
   return listPlatforms().map(spec => spec.id)
-}
-
-/** Media billing uses separate limits and does not participate in text quotas. */
-export function listTextPlatformIds(): string[] {
-  return listPlatforms().filter(spec => spec.gateway !== 'media').map(spec => spec.id)
 }
 
 export function getPlatformSpec(platform: string | null | undefined): PlatformSpec | undefined {

@@ -82,6 +82,8 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 	anthropicReq.Stream = true
 	reqStream := true
 
+	applyChatCompletionsAnthropicAutoCache(account, upstreamModel, body, anthropicReq)
+
 	logger.L().Debug("openai chat_completions: forwarding via native anthropic endpoint",
 		zap.Int64("account_id", account.ID),
 		zap.String("original_model", originalModel),
@@ -122,7 +124,7 @@ func (s *OpenAIGatewayService) forwardChatCompletionsViaNativeAnthropic(
 		return nil, fmt.Errorf("build upstream request: %w", err)
 	}
 
-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account, c)
+	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
 		return nil, s.handleOpenAIUpstreamTransportError(ctx, c, account, err, true)
 	}

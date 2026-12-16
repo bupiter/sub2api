@@ -31,7 +31,6 @@ type AdminHandlers struct {
 	UserAttribute          *admin.UserAttributeHandler
 	ErrorPassthrough       *admin.ErrorPassthroughHandler
 	TLSFingerprintProfile  *admin.TLSFingerprintProfileHandler
-	TLSFingerprintRouter   *admin.TLSFingerprintRouterHandler
 	Plugin                 *admin.PluginHandler
 	APIKey                 *admin.AdminAPIKeyHandler
 	ScheduledTest          *admin.ScheduledTestHandler
@@ -69,7 +68,6 @@ type Handlers struct {
 	AvailableChannel *AvailableChannelHandler
 	ModelPlaza       *ModelPlazaHandler
 	AsyncImage       *AsyncImageHandler
-	MediaTask        MediaTaskRoutes
 	BatchImage       *BatchImageHandler
 	CCSwitchDownload *CCSwitchDownloadHandler
 }

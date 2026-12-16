@@ -974,8 +974,6 @@ var ProviderSet = wire.NewSet(
 	NewTotpService,
 	NewErrorPassthroughService,
 	NewTLSFingerprintProfileService,
-	NewTLSFingerprintRouterService, // CUSTOM(VOTE-AI-OPENAI-TLS)
-	ProvideOpenAIGatewayTLSFingerprintRouterServices,
 	ProvidePluginManager,
 	NewDigestSessionStore,
 	ProvideIdempotencyCoordinator,
@@ -987,8 +985,8 @@ var ProviderSet = wire.NewSet(
 	NewChannelService,
 	wire.Bind(new(ChannelCacheInvalidator), new(*ChannelService)),
 	NewModelPricingResolver,
-	ProvideContentModerationService,
 	NewModelPlazaService,
+	NewContentModerationService,
 	NewAffiliateService,
 	ProvidePaymentConfigService,
 	ProvidePaymentService,
@@ -1015,38 +1013,6 @@ func ProvideUserPlatformQuotaUsageFlusher(cfg *config.Config, cache BillingCache
 	svc := NewUserPlatformQuotaUsageFlusher(cfg, cache, quotaRepo, tw)
 	svc.Start()
 	return svc
-}
-
-// ProvideOpenAIGatewayTLSDependencies adapts Wire injection to the optional
-// constructor parameter kept for backwards-compatible upstream callers.
-func ProvideOpenAIGatewayTLSFingerprintRouterServices(profile *TLSFingerprintProfileService, router *TLSFingerprintRouterService) []OpenAIGatewayTLSDependency {
-	return []OpenAIGatewayTLSDependency{profile, router}
-}
-
-// ProvideContentModerationService injects the production account repository
-// without widening the backwards-compatible constructor signature.
-func ProvideContentModerationService(
-	settingRepo SettingRepository,
-	repo ContentModerationRepository,
-	hashCache ContentModerationHashCache,
-	groupRepo GroupRepository,
-	userRepo UserRepository,
-	proxyRepo ProxyRepository,
-	authCacheInvalidator APIKeyAuthCacheInvalidator,
-	emailService *EmailService,
-	accountRepo AccountRepository,
-) *ContentModerationService {
-	return newContentModerationService(
-		settingRepo,
-		repo,
-		hashCache,
-		groupRepo,
-		userRepo,
-		proxyRepo,
-		authCacheInvalidator,
-		emailService,
-		accountRepo,
-	)
 }
 
 // ProvidePaymentConfigService wraps NewPaymentConfigService to accept the named

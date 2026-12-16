@@ -7,32 +7,34 @@ import (
 )
 
 // 重构前各处手写的平台列表，作为平台清单派生结果的等价基准；重构后新登记的平台
-// （Command Code、Cline）按同类平台（OpenCode）的位置补入。
+// （Command Code、Cline、Ollama Cloud）按同类平台（OpenCode）的位置补入。
 var (
 	legacyDisplayOrder = []string{
-		PlatformAnthropic, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok, PlatformSeedance,
+		PlatformAnthropic, PlatformOpenAI, PlatformGemini, PlatformAntigravity, PlatformGrok,
 		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformTypeSafe,
 		PlatformCommandCode,
 		PlatformCline,
+		PlatformOllamaCloud,
 	}
 	legacyCompositePrecedence = []string{
 		PlatformAnthropic, PlatformGemini, PlatformOpenAI, PlatformAntigravity, PlatformGrok,
 		PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo, PlatformTypeSafe,
 		PlatformCommandCode,
 		PlatformCline,
+		PlatformOllamaCloud,
 	}
 	legacyOpenAIGateway = []string{
 		PlatformOpenAI, PlatformGrok, PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax, PlatformOpenCodeGo,
 		PlatformCommandCode,
 		PlatformCline,
+		PlatformOllamaCloud,
 	}
 	legacyCNProviders    = []string{PlatformKimi, PlatformZhipu, PlatformDeepseek, PlatformMiniMax}
 	legacyLiteLLMByPlatf = map[string]string{
 		PlatformAnthropic: "anthropic", PlatformOpenAI: "openai", PlatformGemini: "gemini",
 		PlatformAntigravity: "anthropic", PlatformGrok: "xai", PlatformKimi: "moonshot",
 		PlatformZhipu: "zhipu", PlatformDeepseek: "deepseek", PlatformMiniMax: "minimax",
-		PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "",
-		PlatformSeedance: "",
+		PlatformOpenCodeGo: "opencode-go", PlatformTypeSafe: "typesafe", PlatformCommandCode: "", PlatformCline: "", PlatformOllamaCloud: "",
 	}
 )
 
@@ -54,15 +56,12 @@ func TestPlatformListPredicates(t *testing.T) {
 	for _, platform := range legacyDisplayOrder {
 		require.True(t, IsConcretePlatform(platform), platform)
 		require.True(t, IsGroupPlatform(platform), platform)
-		require.Equal(t, platform != PlatformSeedance, IsTextPlatform(platform), platform)
 		spec, ok := LookupPlatform(platform)
 		require.True(t, ok, platform)
 		require.NotEmpty(t, spec.DisplayName, platform)
 		require.NotEmpty(t, spec.Gateway, platform)
 	}
 	require.False(t, IsConcretePlatform(PlatformComposite))
-	require.NotContains(t, TextPlatformIDs(), PlatformSeedance)
-	require.False(t, IsTextPlatform(PlatformComposite))
 	require.True(t, IsGroupPlatform(PlatformComposite))
 	for _, invalid := range []string{"", "moonshot", "Kimi", "openai ", "glm", "bogus"} {
 		require.False(t, IsConcretePlatform(invalid), invalid)

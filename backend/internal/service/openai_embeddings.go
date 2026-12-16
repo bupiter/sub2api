@@ -55,6 +55,9 @@ func (s *OpenAIGatewayService) ForwardEmbeddings(
 	// embeddings 需使用 OpenAI 格式 base。
 	baseURL := account.GetOpenAIFormatBaseURL()
 	if baseURL == "" {
+		if account.IsMultiProtocolAPIKey() {
+			return nil, fmt.Errorf("account %d has no openai embeddings base url", account.ID)
+		}
 		baseURL = "https://api.openai.com"
 	}
 	validatedURL, err := s.validateUpstreamBaseURL(baseURL)
@@ -92,7 +95,7 @@ func (s *OpenAIGatewayService) ForwardEmbeddings(
 	if account.ProxyID != nil && account.Proxy != nil {
 		proxyURL = account.Proxy.URL()
 	}
-	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account, c)
+	resp, err := s.doOpenAIUpstream(upstreamReq, proxyURL, account)
 	if err != nil {
 		safeErr := sanitizeUpstreamErrorMessage(err.Error())
 		setOpsUpstreamError(c, 0, safeErr, "")

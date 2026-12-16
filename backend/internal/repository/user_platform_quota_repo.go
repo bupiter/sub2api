@@ -495,7 +495,7 @@ func (r *userPlatformQuotaRepository) BatchSnapshotUsage(ctx context.Context, sn
 // 取代迁移 242 删除的 user_platform_quotas_platform_check 约束（原生 SQL 不经过 ent Validate）。
 func validateQuotaPlatforms(records []UserPlatformQuotaRecord) error {
 	for _, rec := range records {
-		if !domain.IsTextPlatform(rec.Platform) {
+		if !domain.IsConcretePlatform(rec.Platform) {
 			return fmt.Errorf("user_platform_quotas: platform %q is not allowed", rec.Platform)
 		}
 	}

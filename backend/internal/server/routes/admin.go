@@ -107,7 +107,6 @@ func RegisterAdminRoutes(
 
 		// TLS 指纹模板管理
 		registerTLSFingerprintProfileRoutes(admin, h)
-		registerTLSFingerprintRouterRoutes(admin, h) // CUSTOM(VOTE-AI-OPENAI-TLS)
 
 		// 本地进程插件管理
 		registerPluginRoutes(admin, h, stepUpAuth)
@@ -178,6 +177,7 @@ func registerContentModerationRoutes(admin *gin.RouterGroup, h *handler.Handlers
 	{
 		risk.GET("/config", h.Admin.ContentModeration.GetConfig)
 		risk.PUT("/config", h.Admin.ContentModeration.UpdateConfig)
+		risk.GET("/accounts/search", h.Admin.ContentModeration.SearchAccounts)
 		risk.POST("/api-keys/test", h.Admin.ContentModeration.TestAPIKeys)
 		risk.GET("/status", h.Admin.ContentModeration.GetStatus)
 		risk.GET("/logs", h.Admin.ContentModeration.ListLogs)
@@ -771,18 +771,6 @@ func registerTLSFingerprintProfileRoutes(admin *gin.RouterGroup, h *handler.Hand
 		profiles.POST("", h.Admin.TLSFingerprintProfile.Create)
 		profiles.PUT("/:id", h.Admin.TLSFingerprintProfile.Update)
 		profiles.DELETE("/:id", h.Admin.TLSFingerprintProfile.Delete)
-	}
-}
-
-// CUSTOM(VOTE-AI-OPENAI-TLS): admin CRUD for ordered User-Agent routing rules.
-func registerTLSFingerprintRouterRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
-	routers := admin.Group("/tls-fingerprint-routers")
-	{
-		routers.GET("", h.Admin.TLSFingerprintRouter.List)
-		routers.GET("/:id", h.Admin.TLSFingerprintRouter.GetByID)
-		routers.POST("", h.Admin.TLSFingerprintRouter.Create)
-		routers.PUT("/:id", h.Admin.TLSFingerprintRouter.Update)
-		routers.DELETE("/:id", h.Admin.TLSFingerprintRouter.Delete)
 	}
 }
 

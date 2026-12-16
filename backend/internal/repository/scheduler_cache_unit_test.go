@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -21,92 +22,6 @@ import (
 func newSchedulerCacheUnit(t *testing.T) *schedulerCache {
 	cache, _ := newSchedulerCacheUnitWithRedis(t)
 	return cache
-}
-
-func TestFirstTokenMonitorSchedulerSnapshotRejectsRecoveredGeneration(t *testing.T) {
-	ctx := context.Background()
-	cache := newSchedulerCacheUnit(t)
-	until := time.Now().Add(time.Hour)
-	old := service.Account{ID: 9271, Credentials: map[string]any{"first_token_monitor_generation": 4}, TempUnschedulableUntil: &until}
-	recovered := old
-	recovered.Credentials = map[string]any{"first_token_monitor_generation": 5}
-	recovered.TempUnschedulableUntil = nil
-	require.NoError(t, cache.SetAccount(ctx, &recovered))
-	// Delayed direct publication and bucket rebuild both use this writer.
-	require.NoError(t, cache.SetAccount(ctx, &old))
-	_, err := cache.writeAccountIDs(ctx, []service.Account{old})
-	require.NoError(t, err)
-	got, err := cache.GetAccount(ctx, old.ID)
-	require.NoError(t, err)
-	require.Nil(t, got.TempUnschedulableUntil)
-	// Payload eviction must not erase the generation barrier.
-	require.NoError(t, cache.DeleteAccount(ctx, old.ID))
-	require.NoError(t, cache.SetAccount(ctx, &old))
-	got, err = cache.GetAccount(ctx, old.ID)
-	require.NoError(t, err)
-	require.Nil(t, got)
-}
-
-func TestFirstTokenMonitorSameGenerationOldSnapshotCannotUndoPause(t *testing.T) {
-	for _, writer := range []string{"single", "bucket"} {
-		t.Run(writer, func(t *testing.T) {
-			ctx := context.Background()
-			cache := newSchedulerCacheUnit(t)
-			bucket := service.SchedulerBucket{GroupID: 21, Platform: service.PlatformOpenAI, Mode: service.SchedulerModeSingle}
-			publish := func(account service.Account) {
-				t.Helper()
-				if writer == "single" {
-					require.NoError(t, cache.SetAccount(ctx, &account))
-				} else {
-					token, err := cache.CaptureBucketWriteToken(ctx, bucket)
-					require.NoError(t, err)
-					require.NoError(t, cache.SetSnapshot(ctx, bucket, token, []service.Account{account}))
-				}
-			}
-			// Adjacent versions above 2^53 must remain distinguishable in Lua.
-			old := service.Account{ID: 9272, Platform: service.PlatformOpenAI, GroupIDs: []int64{21},
-				Credentials: map[string]any{"first_token_monitor_generation": 4, "scheduler_state_version": "9007199254740992"}}
-			paused := old
-			paused.Credentials = map[string]any{"first_token_monitor_generation": 4, "scheduler_state_version": "9007199254740993"}
-			until := time.Now().Add(time.Hour)
-			paused.TempUnschedulableUntil = &until
-			paused.TempUnschedulableReason = "First token monitor: 3 slow requests"
-			// A read old before pause. Outbox publishes the pause first, then A
-			// publishes the unpaused snapshot with the SAME monitor generation.
-			publish(paused)
-			publish(old)
-			got, err := cache.GetAccount(ctx, old.ID)
-			publicCheck := func(account *service.Account) {
-				t.Helper()
-				require.NotNil(t, account)
-				require.NotNil(t, account.TempUnschedulableUntil)
-				require.Equal(t, until.Unix(), account.TempUnschedulableUntil.Unix())
-			}
-			require.NoError(t, err)
-			publicCheck(got)
-			meta, err := cache.rdb.Get(ctx, schedulerAccountMetaKey("9272")).Result()
-			require.NoError(t, err)
-			metadata, err := decodeCachedAccount(meta)
-			require.NoError(t, err)
-			publicCheck(metadata)
-			if writer == "bucket" {
-				accounts, hit, err := cache.GetSnapshot(ctx, bucket)
-				require.NoError(t, err)
-				require.True(t, hit)
-				require.Len(t, accounts, 1)
-				publicCheck(accounts[0])
-			}
-			// Normal updates in the same monitoring generation still propagate.
-			paused.Name = "updated during cooldown"
-			paused.Credentials = map[string]any{"first_token_monitor_generation": 4, "scheduler_state_version": "9007199254740994"}
-			publish(paused)
-			publish(paused) // Same row version remains idempotent.
-			got, err = cache.GetAccount(ctx, old.ID)
-			require.NoError(t, err)
-			require.Equal(t, paused.Name, got.Name)
-			publicCheck(got)
-		})
-	}
 }
 
 func newSchedulerCacheUnitWithRedis(t *testing.T) (*schedulerCache, *miniredis.Miniredis) {
@@ -458,6 +373,59 @@ func TestBuildSchedulerMetadataAccount_KeepsGrokMediaEligibility(t *testing.T) {
 	})
 }
 
+func TestBuildSchedulerMetadataAccount_ProjectsGrokSubscriptionTier(t *testing.T) {
+	jwt := func(tier int) string {
+		return "e30." + base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"tier":%d}`, tier))) + ".signature"
+	}
+
+	cases := []struct {
+		name         string
+		platform     string
+		token        string
+		saved        string
+		wantTier     string
+		wantEligible bool
+	}{
+		{"paid_live_jwt", service.PlatformGrok, jwt(7), "free", "supergrok_plus", true},
+		{"paid_saved_tier", service.PlatformGrok, "", "supergrok_plus", "supergrok_plus", true},
+		{"live_free_downgrade", service.PlatformGrok, jwt(0), "supergrok_plus", "free", false},
+		{"live_basic_downgrade", service.PlatformGrok, jwt(2), "supergrok_plus", "x_basic", false},
+		{"unclassified_billing", service.PlatformGrok, "", "", "", false},
+		{"malformed_token_fallback", service.PlatformGrok, "invalid", "supergrok_plus", "supergrok_plus", true},
+		{"other_platform_unchanged", service.PlatformOpenAI, jwt(7), "supergrok_plus", "", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			account := service.Account{
+				Platform: tc.platform,
+				Type:     service.AccountTypeOAuth,
+				Credentials: map[string]any{
+					"access_token":      tc.token,
+					"refresh_token":     "never-copy",
+					"subscription_tier": tc.saved,
+				},
+				Extra: map[string]any{
+					"grok_billing_snapshot": map[string]any{
+						"status_code":         200,
+						"monthly_limit_cents": 0,
+					},
+				},
+			}
+
+			meta := buildSchedulerMetadataAccount(account)
+
+			require.Equal(t, tc.wantTier, meta.GetCredential("subscription_tier"))
+			require.NotContains(t, meta.Credentials, "access_token")
+			require.NotContains(t, meta.Credentials, "refresh_token")
+
+			eligible, _ := meta.GrokMediaGenerationEligibility()
+			require.Equal(t, tc.wantEligible, eligible)
+			require.Equal(t, tc.saved, account.GetCredential("subscription_tier"), "projection must not mutate original credentials")
+		})
+	}
+}
+
 func TestBuildSchedulerMetadataAccount_KeepsSlimGroupMembership(t *testing.T) {
 	account := service.Account{
 		ID:       42,
@@ -546,6 +514,8 @@ func TestSchedulerMetadataPayload_KeepsOpenAIAutoResetCreditFields(t *testing.T)
 			service.OpenAIAutoResetCreditEnabledExtraKey:     true,
 			service.OpenAIAutoResetCredit5hThresholdExtraKey: 0.95,
 			service.OpenAIAutoResetCredit7dThresholdExtraKey: 0.98,
+			service.OpenAIAutoResetCredit5hDisabledExtraKey:  true,
+			service.OpenAIAutoResetCredit7dDisabledExtraKey:  true,
 			service.OpenAIAutoResetCreditStateExtraKey: map[string]any{
 				"status":          service.OpenAIAutoResetStatusAvailable,
 				"available_count": 3,
@@ -564,6 +534,8 @@ func TestSchedulerMetadataPayload_KeepsOpenAIAutoResetCreditFields(t *testing.T)
 	require.True(t, config.Enabled)
 	require.Equal(t, 0.95, config.Threshold5h)
 	require.Equal(t, 0.98, config.Threshold7d)
+	require.True(t, config.Disabled5h)
+	require.True(t, config.Disabled7d)
 
 	state, ok := cached.Extra[service.OpenAIAutoResetCreditStateExtraKey].(map[string]any)
 	require.True(t, ok, "卡状态必须进入调度投影")

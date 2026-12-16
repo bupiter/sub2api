@@ -40,14 +40,13 @@ type LiveCallRequest struct {
 }
 
 type LiveCallIdentity struct {
-	APIKeyID             int64
-	UserID               int64
-	GroupID              *int64
-	SubscriptionID       *int64
-	UserAgent            string
-	IPAddress            string
-	InboundEndpoint      string
-	BeforeAccountForward func(context.Context, *Account) error
+	APIKeyID        int64
+	UserID          int64
+	GroupID         *int64
+	SubscriptionID  *int64
+	UserAgent       string
+	IPAddress       string
+	InboundEndpoint string
 }
 
 type LiveCallRecord struct {

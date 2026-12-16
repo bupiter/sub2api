@@ -12,7 +12,6 @@ import (
 // binding 标签里手写 oneof 白名单（新增平台时易漏加，导致分组无法创建）：
 //   - group_platform：已登记的具体平台或 composite；
 //   - concrete_platform：已登记的具体平台。
-//   - composite_route_platform：组合文本路由可用的平台（不含独立媒体平台）。
 func init() {
 	engine, ok := binding.Validator.Engine().(*validator.Validate)
 	if !ok {
@@ -27,10 +26,5 @@ func init() {
 		return domain.IsConcretePlatform(fl.Field().String())
 	}); err != nil {
 		panic(fmt.Errorf("register concrete_platform validation: %w", err))
-	}
-	if err := engine.RegisterValidation("composite_route_platform", func(fl validator.FieldLevel) bool {
-		return domain.IsTextPlatform(fl.Field().String())
-	}); err != nil {
-		panic(fmt.Errorf("register composite_route_platform validation: %w", err))
 	}
 }

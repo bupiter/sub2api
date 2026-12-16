@@ -39,9 +39,9 @@ func (UserPlatformQuota) Fields() []ent.Field {
 			MaxLen(32).
 			NotEmpty().
 			Validate(func(s string) error {
-				// 平台白名单为平台清单中的文本平台；独立媒体计费不走此额度。
+				// 平台白名单为平台清单（domain/platforms.go）中的全部具体平台，
 				// 与 service.AllowedQuotaPlatforms 同源；数据库不再维护 CHECK 约束。
-				if !domain.IsTextPlatform(s) {
+				if !domain.IsConcretePlatform(s) {
 					return fmt.Errorf("platform %q is not allowed", s)
 				}
 				return nil

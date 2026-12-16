@@ -247,7 +247,11 @@ func AccountFromServiceShallow(a *service.Account) *Account {
 	redactedCreds, credsStatus := RedactCredentials(a.Credentials)
 	extra := redactAccountManagedExtra(a.Extra)
 	var ollamaCloudUsage *service.OllamaCloudUsageState
-	if state := service.OllamaCloudUsageStateFromAccount(a); state.Eligible {
+	// platform=ollama_cloud 一律下发 state：不合格账号（反代 base_url、oauth
+	// 类型）也要把 EligibleReason 送到前端用量格做可解释提示。legacy 宿主
+	// 平台（openai/anthropic/国产）无法与普通同平台账号区分，维持仅在
+	// eligible 时下发，避免给正常 CN/OpenAI 账号挂上无意义的 ineligible 状态。
+	if state := service.OllamaCloudUsageStateFromAccount(a); state.Eligible || a.Platform == service.PlatformOllamaCloud {
 		ollamaCloudUsage = state
 	}
 	var openCodeGoUsage *service.OpenCodeGoUsageState
@@ -419,17 +423,14 @@ func AccountFromServiceShallow(a *service.Account) *Account {
 		}
 	}
 
-	// CUSTOM(VOTE-AI-OPENAI-TLS): shared TLS fields for Anthropic and OpenAI OAuth.
-	if a.SupportsTLSFingerprint() {
+	// Anthropic OAuth/SetupToken TLS fingerprint settings.
+	if a.IsAnthropic() && (a.Type == service.AccountTypeOAuth || a.Type == service.AccountTypeSetupToken) {
 		if a.IsTLSFingerprintEnabled() {
 			enabled := true
 			out.EnableTLSFingerprint = &enabled
 		}
 		if profileID := a.GetTLSFingerprintProfileID(); profileID != 0 {
 			out.TLSFingerprintProfileID = &profileID
-		}
-		if routerID := a.GetTLSFingerprintRouterID(); routerID != 0 {
-			out.TLSFingerprintRouterID = &routerID
 		}
 	}
 

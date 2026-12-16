@@ -12,7 +12,6 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/config"
-	custommedia "github.com/Wei-Shaw/sub2api/internal/custom/business/media"
 	"github.com/Wei-Shaw/sub2api/internal/handler"
 	"github.com/Wei-Shaw/sub2api/internal/payment"
 	"github.com/Wei-Shaw/sub2api/internal/repository"
@@ -44,7 +43,6 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 		payment.ProviderSet,
 		middleware.ProviderSet,
 		handler.ProviderSet,
-		custommedia.ProviderSet,
 
 		// Server layer ProviderSet
 		server.ProviderSet,
@@ -136,7 +134,6 @@ func provideCleanup(
 	openAIAutoReset *service.OpenAIQuotaAutoResetService,
 	promptAudit *securityaudit.PromptService,
 	pluginManager *service.PluginManager,
-	mediaHoldSweeper *custommedia.MediaHoldSweeper,
 ) func() {
 	return func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -158,12 +155,6 @@ func provideCleanup(
 			{"BalanceNotifyService", func() error {
 				if balanceNotify != nil {
 					balanceNotify.Stop()
-				}
-				return nil
-			}},
-			{"MediaHoldSweeper", func() error {
-				if mediaHoldSweeper != nil {
-					mediaHoldSweeper.Stop()
 				}
 				return nil
 			}},

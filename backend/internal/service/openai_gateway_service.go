@@ -19,7 +19,6 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ip"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
-	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
 	"github.com/Wei-Shaw/sub2api/internal/platform/liveattestation"
 	"github.com/Wei-Shaw/sub2api/internal/util/responseheaders"
 	"github.com/cespare/xxhash/v2"
@@ -308,6 +307,7 @@ type OpenAIForwardResult struct {
 
 	wsReplayInput                []json.RawMessage
 	wsReplayInputExists          bool
+	wsReplayOutputsComplete      bool
 	wsAccountFailoverReplayInput []json.RawMessage
 }
 
@@ -467,8 +467,6 @@ type OpenAIGatewayService struct {
 	billingCacheService   *BillingCacheService
 	userGroupRateResolver *userGroupRateResolver
 	httpUpstream          HTTPUpstream
-	tlsFPProfileService   *TLSFingerprintProfileService
-	tlsFPRouterService    *TLSFingerprintRouterService
 	pluginManager         *PluginManager
 	deferredService       *DeferredService
 	openAITokenProvider   *OpenAITokenProvider
@@ -512,6 +510,7 @@ type OpenAIGatewayService struct {
 	openaiWSRetryMetrics                openAIWSRetryMetrics
 	responseHeaderFilter                *responseheaders.CompiledHeaderFilter
 	codexSnapshotThrottle               *accountWriteThrottle
+	modelAvailabilityDiagCache          modelAvailabilityDiagnosisCache
 	openAIModelsCache                   openAIModelsCache
 	openaiCompatSessionResponses        sessionMemoryCache
 	openaiCompatAnthropicDigestSessions sessionMemoryCache
@@ -520,24 +519,6 @@ type OpenAIGatewayService struct {
 	// 剥离跨账号回带（openai_codex_turn_state.go）。
 	openaiCodexTurnStateOrigins sync.Map
 	openaiCodexTurnStateWrites  atomic.Uint64
-}
-
-// OpenAIGatewayTLSDependency keeps TLS customization additive to the upstream
-// constructor so future Sub2API merges do not require updating every caller.
-type OpenAIGatewayTLSDependency interface {
-	configureOpenAIGatewayTLS(*OpenAIGatewayService)
-}
-
-func (s *TLSFingerprintProfileService) configureOpenAIGatewayTLS(gateway *OpenAIGatewayService) {
-	if gateway != nil {
-		gateway.tlsFPProfileService = s
-	}
-}
-
-func (s *TLSFingerprintRouterService) configureOpenAIGatewayTLS(gateway *OpenAIGatewayService) {
-	if gateway != nil {
-		gateway.tlsFPRouterService = s
-	}
 }
 
 // NewOpenAIGatewayService creates a new OpenAIGatewayService
@@ -564,7 +545,6 @@ func NewOpenAIGatewayService(
 	balanceNotifyService *BalanceNotifyService,
 	settingService *SettingService,
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
-	tlsDependencies ...OpenAIGatewayTLSDependency,
 ) *OpenAIGatewayService {
 	// enforceCodexIdentityHeaders 是 HTTP / 透传 / WS / 探针 等出站路径共用的纯函数收口点，
 	// 拿不到配置，故在此发布进程级开关快照。配置取反义，零值即「强制统一出口开启」。
@@ -609,11 +589,6 @@ func NewOpenAIGatewayService(
 		codexSnapshotThrottle: newAccountWriteThrottle(openAICodexSnapshotPersistMinInterval),
 		openaiModelTransient:  newOpenAIAccountModelTransientState(openAIModelTransientDefaultMax),
 	}
-	for _, dependency := range tlsDependencies {
-		if dependency != nil {
-			dependency.configureOpenAIGatewayTLS(svc)
-		}
-	}
 	if rateLimitService != nil {
 		rateLimitService.SetAccountRuntimeBlocker(svc)
 	}
@@ -622,77 +597,6 @@ func NewOpenAIGatewayService(
 	}
 	svc.logOpenAIWSModeBootstrap()
 	return svc
-}
-
-// matchOpenAITLSFingerprintRouter resolves the inbound client identity once per
-// request. A missing/disabled router intentionally falls through to the fixed
-// account profile and Codex CLI identity.
-func (s *OpenAIGatewayService) matchOpenAITLSFingerprintRouter(c *gin.Context, account *Account) TLSFingerprintRouterMatchResult {
-	if s == nil || s.tlsFPRouterService == nil || account == nil || !account.IsTLSFingerprintEnabled() {
-		return TLSFingerprintRouterMatchResult{}
-	}
-	userAgent := ""
-	if c != nil {
-		userAgent = c.GetHeader("User-Agent")
-	}
-	return s.tlsFPRouterService.MatchUserAgent(account.GetTLSFingerprintRouterID(), userAgent)
-}
-
-func (s *OpenAIGatewayService) resolveOpenAITLSConfiguration(account *Account, match TLSFingerprintRouterMatchResult) (*tlsfingerprint.Profile, TLSFingerprintRouterMatchResult) {
-	if s == nil || s.tlsFPProfileService == nil {
-		return nil, TLSFingerprintRouterMatchResult{}
-	}
-	if match.Matched {
-		if profile, ok := s.tlsFPProfileService.ResolveRoutableTLSProfileByID(account, match.TLSFingerprintProfileID); ok {
-			return profile, match
-		}
-	}
-	return s.tlsFPProfileService.ResolveTLSProfile(account), TLSFingerprintRouterMatchResult{}
-}
-
-func applyOpenAITLSIdentity(req *http.Request, profile *tlsfingerprint.Profile, match TLSFingerprintRouterMatchResult) {
-	if req == nil || profile == nil {
-		return
-	}
-	userAgent := strings.TrimSpace(match.UpstreamUserAgent)
-	originator := strings.TrimSpace(match.UpstreamOriginator)
-	// A partial route identity is unsafe. Use the known fixed pair instead.
-	if !match.Matched || userAgent == "" || originator == "" {
-		userAgent = codexCLIUserAgent
-		originator = "codex_cli_rs"
-	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("originator", originator)
-	// Keep the routed TLS identity behind the official Codex identity policy.
-	// This preserves UA/originator pairing now and automatically picks up
-	// future upstream originator normalization fixes after version syncs.
-	enforceCodexIdentityHeaders(req.Header)
-}
-
-// doOpenAIUpstream preserves the exact account proxy URL for both normal and
-// TLS transports. TLS errors are returned to normal account failover; this
-// helper never retries through a direct connection.
-func (s *OpenAIGatewayService) doOpenAIUpstream(req *http.Request, proxyURL string, account *Account, contexts ...*gin.Context) (*http.Response, error) {
-	if account == nil {
-		return s.httpUpstream.Do(req, proxyURL, 0, 0)
-	}
-	var c *gin.Context
-	if len(contexts) > 0 {
-		c = contexts[0]
-	}
-	if s.pluginManager != nil {
-		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(req.Context(), req, proxyURL, account)
-		if handled {
-			return response, err
-		}
-	}
-	match := s.matchOpenAITLSFingerprintRouter(c, account)
-	profile, match := s.resolveOpenAITLSConfiguration(account, match)
-	if profile == nil {
-		return s.httpUpstream.Do(req, proxyURL, account.ID, account.Concurrency)
-	}
-	applyOpenAITLSIdentity(req, profile, match)
-	return s.httpUpstream.DoWithTLS(req, proxyURL, account.ID, account.Concurrency, profile)
 }
 
 // ResolveChannelMapping 解析渠道级模型映射（代理到 ChannelService）
@@ -746,6 +650,11 @@ func (s *OpenAIGatewayService) checkChannelPricingRestriction(ctx context.Contex
 	if groupID == nil || s.channelService == nil || requestedModel == "" {
 		return false
 	}
+	if openAICompositePoolActive(ctx) {
+		return checkCompositePoolChannelPricingRestriction(ctx, func(candCtx context.Context) bool {
+			return s.checkChannelPricingRestriction(candCtx, groupID, requestedModel)
+		})
+	}
 	mapping := s.channelService.ResolveChannelMapping(ctx, *groupID, requestedModel)
 	billingModel := billingModelForRestriction(mapping.BillingModelSource, requestedModel, mapping.MappedModel)
 	if billingModel == "" {
@@ -755,14 +664,28 @@ func (s *OpenAIGatewayService) checkChannelPricingRestriction(ctx context.Contex
 }
 
 func (s *OpenAIGatewayService) isUpstreamModelRestrictedByChannel(ctx context.Context, groupID int64, account *Account, requestedModel string, requireCompact bool) bool {
-	if s.channelService == nil {
+	if s.channelService == nil || account == nil {
 		return false
 	}
+	poolActive := openAICompositePoolActive(ctx)
 	if compactForwardModel, ok := openAIForwardModelFromContext(ctx); ok {
-		requestedModel = compactForwardModel.model
+		if !poolActive {
+			requestedModel = compactForwardModel.model
+		}
 		requireCompact = compactForwardModel.useCompactModelMapping
 	}
-	upstreamModel := resolveOpenAIAccountUpstreamModelForRequest(account, requestedModel, requireCompact)
+	if poolActive && account.Platform != "" {
+		ctx = WithResolvedTargetPlatform(ctx, account.Platform)
+		if mapping := s.channelService.ResolveChannelMapping(ctx, groupID, requestedModel); mapping.Mapped {
+			requestedModel = mapping.MappedModel
+		}
+	}
+	var upstreamModel string
+	if account.Platform == PlatformAntigravity {
+		upstreamModel = mapAntigravityModel(account, requestedModel)
+	} else {
+		upstreamModel = resolveOpenAIAccountUpstreamModelForRequest(account, requestedModel, requireCompact)
+	}
 	if upstreamModel == "" {
 		return false
 	}

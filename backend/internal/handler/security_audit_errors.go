@@ -15,24 +15,71 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+func securityAuditStreamCommitted(c *gin.Context) bool {
+	if service.StopOpenAICompactSSEKeepaliveCommitted(c) {
+		return true
+	}
+	return c != nil && c.Writer != nil && c.Writer.Written()
+}
+
+func writeGenericSecurityAuditSSEError(c *gin.Context, status int, errType, code, message string) {
+	if c == nil || c.Writer == nil {
+		return
+	}
+	service.MarkOpsStreamError(c, errType, message, status)
+	if inboundIsResponses(c) {
+		if writeResponsesFailedSSE(c, errType, code, message) {
+			return
+		}
+	}
+	flusher, ok := c.Writer.(http.Flusher)
+	if !ok {
+		return
+	}
+	errObj := gin.H{"type": errType, "message": message}
+	if code != "" {
+		errObj["code"] = code
+	}
+	payload, err := json.Marshal(gin.H{"error": errObj})
+	if err != nil {
+		payload = []byte(`{"error":{"type":"content_policy_violation","message":"Request blocked by content policy"}}`)
+	}
+	_, _ = fmt.Fprintf(c.Writer, "event: error\ndata: %s\n\n", payload)
+	flusher.Flush()
+}
+
 func (h *OpenAIGatewayHandler) openAISecurityAuditError(c *gin.Context, decision *securityaudit.Decision) {
 	if decision == nil {
 		return
 	}
-	if securityAuditResponseCommitted(c) {
-		h.handleStreamingAwareErrorWithCode(c, securityAuditStatus(decision), securityAuditStreamErrorType(decision), securityAuditErrorCode(decision), securityAuditMessage(decision), true, false)
+	status := securityAuditStatus(decision)
+	code := securityAuditErrorCode(decision)
+	msg := securityAuditMessage(decision)
+	if securityAuditStreamCommitted(c) {
+		errType := code
+		if decision.Legacy == nil || !decision.Legacy.Blocked {
+			errType = "api_error"
+			if decision.Kind == securityaudit.DecisionBlock {
+				errType = "permission_error"
+			}
+		}
+		if h != nil {
+			h.handleStreamingAwareErrorWithCode(c, status, errType, code, msg, true, false)
+			return
+		}
+		writeGenericSecurityAuditSSEError(c, status, errType, code, msg)
 		return
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		h.errorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
+		h.errorResponse(c, status, code, msg)
 		return
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
 		errType = "permission_error"
 	}
-	c.JSON(securityAuditStatus(decision), gin.H{"error": gin.H{
-		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
+	c.JSON(status, gin.H{"error": gin.H{
+		"type": errType, "code": code, "message": msg,
 	}})
 }
 
@@ -40,20 +87,34 @@ func (h *GatewayHandler) openAISecurityAuditError(c *gin.Context, decision *secu
 	if decision == nil {
 		return
 	}
-	if securityAuditResponseCommitted(c) {
-		h.handleStreamingAwareError(c, securityAuditStatus(decision), securityAuditStreamErrorType(decision), securityAuditMessage(decision), true)
+	status := securityAuditStatus(decision)
+	code := securityAuditErrorCode(decision)
+	msg := securityAuditMessage(decision)
+	if securityAuditStreamCommitted(c) {
+		errType := code
+		if decision.Legacy == nil || !decision.Legacy.Blocked {
+			errType = "api_error"
+			if decision.Kind == securityaudit.DecisionBlock {
+				errType = "permission_error"
+			}
+		}
+		if h != nil {
+			h.handleStreamingAwareErrorWithCode(c, status, errType, code, msg, true)
+			return
+		}
+		writeGenericSecurityAuditSSEError(c, status, errType, code, msg)
 		return
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		h.chatCompletionsErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
+		h.chatCompletionsErrorResponse(c, status, code, msg)
 		return
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
 		errType = "permission_error"
 	}
-	c.JSON(securityAuditStatus(decision), gin.H{"error": gin.H{
-		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
+	c.JSON(status, gin.H{"error": gin.H{
+		"type": errType, "code": code, "message": msg,
 	}})
 }
 
@@ -61,16 +122,26 @@ func (h *GatewayHandler) responsesSecurityAuditError(c *gin.Context, decision *s
 	if decision == nil {
 		return
 	}
-	if securityAuditResponseCommitted(c) {
-		h.handleStreamingAwareError(c, securityAuditStatus(decision), securityAuditStreamErrorType(decision), securityAuditMessage(decision), true)
+	status := securityAuditStatus(decision)
+	code := securityAuditErrorCode(decision)
+	msg := securityAuditMessage(decision)
+	if securityAuditStreamCommitted(c) {
+		errType := code
+		if decision.Legacy == nil || !decision.Legacy.Blocked {
+			errType = "api_error"
+		}
+		service.MarkOpsStreamError(c, errType, msg, status)
+		if !writeResponsesFailedSSE(c, errType, code, msg) {
+			writeGenericSecurityAuditSSEError(c, status, errType, code, msg)
+		}
 		return
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		h.responsesErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
+		h.responsesErrorResponse(c, status, code, msg)
 		return
 	}
-	c.JSON(securityAuditStatus(decision), gin.H{"error": gin.H{
-		"type": "api_error", "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
+	c.JSON(status, gin.H{"error": gin.H{
+		"type": "api_error", "code": code, "message": msg,
 	}})
 }
 
@@ -78,20 +149,34 @@ func (h *GatewayHandler) anthropicSecurityAuditError(c *gin.Context, decision *s
 	if decision == nil {
 		return
 	}
-	if securityAuditResponseCommitted(c) {
-		h.handleStreamingAwareError(c, securityAuditStatus(decision), securityAuditStreamErrorType(decision), securityAuditMessage(decision), true)
+	status := securityAuditStatus(decision)
+	code := securityAuditErrorCode(decision)
+	msg := securityAuditMessage(decision)
+	if securityAuditStreamCommitted(c) {
+		errType := code
+		if decision.Legacy == nil || !decision.Legacy.Blocked {
+			errType = "api_error"
+			if decision.Kind == securityaudit.DecisionBlock {
+				errType = "permission_error"
+			}
+		}
+		if h != nil {
+			h.handleStreamingAwareErrorWithCode(c, status, errType, code, msg, true)
+			return
+		}
+		writeGenericSecurityAuditSSEError(c, status, errType, code, msg)
 		return
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		h.errorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
+		h.errorResponse(c, status, code, msg)
 		return
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
 		errType = "permission_error"
 	}
-	c.JSON(securityAuditStatus(decision), gin.H{"type": "error", "error": gin.H{
-		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
+	c.JSON(status, gin.H{"type": "error", "error": gin.H{
+		"type": errType, "code": code, "message": msg,
 	}})
 }
 
@@ -99,89 +184,67 @@ func (h *OpenAIGatewayHandler) anthropicSecurityAuditError(c *gin.Context, decis
 	if decision == nil {
 		return
 	}
-	if securityAuditResponseCommitted(c) {
-		h.handleStreamingAwareErrorWithCode(c, securityAuditStatus(decision), securityAuditStreamErrorType(decision), securityAuditErrorCode(decision), securityAuditMessage(decision), true, false)
+	status := securityAuditStatus(decision)
+	code := securityAuditErrorCode(decision)
+	msg := securityAuditMessage(decision)
+	if securityAuditStreamCommitted(c) {
+		errType := code
+		if decision.Legacy == nil || !decision.Legacy.Blocked {
+			errType = "api_error"
+			if decision.Kind == securityaudit.DecisionBlock {
+				errType = "permission_error"
+			}
+		}
+		h.anthropicStreamingAwareError(c, status, errType, msg, true)
 		return
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		h.anthropicErrorResponse(c, securityAuditStatus(decision), securityAuditErrorCode(decision), securityAuditMessage(decision))
+		h.anthropicErrorResponse(c, status, code, msg)
 		return
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
 		errType = "permission_error"
 	}
-	c.JSON(securityAuditStatus(decision), gin.H{"type": "error", "error": gin.H{
-		"type": errType, "code": securityAuditErrorCode(decision), "message": securityAuditMessage(decision),
+	c.JSON(status, gin.H{"type": "error", "error": gin.H{
+		"type": errType, "code": code, "message": msg,
 	}})
-}
-
-func securityAuditStreamErrorType(decision *securityaudit.Decision) string {
-	if decision == nil {
-		return "api_error"
-	}
-	if decision.Legacy != nil && decision.Legacy.Blocked {
-		if decision.Legacy.Action == service.ContentModerationActionUnavailable || decision.Legacy.ErrorCode == service.ContentModerationErrorCodeUnavailable {
-			return "api_error"
-		}
-		return securityAuditErrorCode(decision)
-	}
-	if decision.Kind == securityaudit.DecisionBlock {
-		return "permission_error"
-	}
-	return "api_error"
-}
-
-func securityAuditResponseCommitted(c *gin.Context) bool {
-	return c != nil && c.Writer != nil && (c.Writer.Written() || service.IsResponseCommitted(c))
 }
 
 func googleSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) {
 	if decision == nil {
 		return
 	}
-	if securityAuditResponseCommitted(c) {
-		status := securityAuditStatus(decision)
-		googleStatus := googleapi.HTTPStatusToGoogleStatus(status)
-		if status == http.StatusServiceUnavailable {
-			googleStatus = "UNAVAILABLE"
-		}
-		requestID := ""
-		if c.Request != nil {
-			requestID = contentModerationRequestID(c.Request.Context())
-		}
-		payload, err := json.Marshal(gin.H{"error": gin.H{
-			"code": status, "message": securityAuditMessage(decision), "status": googleStatus,
-			"details": []gin.H{{
-				"@type":  "type.googleapis.com/google.rpc.ErrorInfo",
-				"reason": securityAuditErrorCode(decision), "domain": "sub2api.securityaudit",
-				"metadata": gin.H{"request_id": requestID},
-			}},
-		}})
-		if err != nil {
-			_ = c.Error(err)
-			return
-		}
-		service.MarkOpsStreamError(c, securityAuditStreamErrorType(decision), securityAuditMessage(decision), status)
-		if _, err := fmt.Fprintf(c.Writer, "data: %s\n\n", payload); err != nil {
-			_ = c.Error(err)
-			return
-		}
+	status := securityAuditStatus(decision)
+	code := securityAuditErrorCode(decision)
+	msg := securityAuditMessage(decision)
+	if securityAuditStreamCommitted(c) {
+		service.MarkOpsStreamError(c, code, msg, status)
 		if flusher, ok := c.Writer.(http.Flusher); ok {
-			flusher.Flush()
+			googleStatus := googleapi.HTTPStatusToGoogleStatus(status)
+			payload, err := json.Marshal(gin.H{
+				"error": gin.H{
+					"code":    status,
+					"message": msg,
+					"status":  googleStatus,
+				},
+			})
+			if err == nil {
+				_, _ = fmt.Fprintf(c.Writer, "data: %s\n\n", payload)
+				flusher.Flush()
+			}
 		}
 		return
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		googleErrorWithType(c, securityAuditStatus(decision), securityAuditErrorCode(decision), "", securityAuditMessage(decision))
+		googleErrorWithType(c, status, code, "", msg)
 		return
 	}
 	errType := "api_error"
 	if decision.Kind == securityaudit.DecisionBlock {
 		errType = "permission_error"
 	}
-	service.SetOpsLocalErrorType(c, errType, securityAuditErrorCode(decision))
-	status := securityAuditStatus(decision)
+	service.SetOpsLocalErrorType(c, errType, code)
 	googleStatus := googleapi.HTTPStatusToGoogleStatus(status)
 	if status == http.StatusServiceUnavailable {
 		googleStatus = "UNAVAILABLE"
@@ -191,10 +254,11 @@ func googleSecurityAuditError(c *gin.Context, decision *securityaudit.Decision) 
 		requestID = contentModerationRequestID(c.Request.Context())
 	}
 	c.JSON(status, gin.H{"error": gin.H{
-		"code": status, "message": securityAuditMessage(decision), "status": googleStatus,
+		"code": status, "message": msg, "status": googleStatus,
 		"details": []gin.H{{
-			"@type":  "type.googleapis.com/google.rpc.ErrorInfo",
-			"reason": securityAuditErrorCode(decision), "domain": "sub2api.securityaudit",
+			"@type":    "type.googleapis.com/google.rpc.ErrorInfo",
+			"reason":   code,
+			"domain":   "sub2api.securityaudit",
 			"metadata": gin.H{"request_id": requestID},
 		}},
 	}})
@@ -238,9 +302,6 @@ func securityAuditWSCloseStatus(decision *securityaudit.Decision) coderws.Status
 		return coderws.StatusInternalError
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		if decision.Legacy.Action == service.ContentModerationActionUnavailable || decision.Legacy.ErrorCode == service.ContentModerationErrorCodeUnavailable {
-			return coderws.StatusTryAgainLater
-		}
 		return coderws.StatusPolicyViolation
 	}
 	if decision.Kind == securityaudit.DecisionBlock {
@@ -254,9 +315,6 @@ func securityAuditWSCloseReason(decision *securityaudit.Decision) string {
 		return securityaudit.ErrorCodeUnavailable
 	}
 	if decision.Legacy != nil && decision.Legacy.Blocked {
-		if decision.Legacy.Action == service.ContentModerationActionUnavailable || decision.Legacy.ErrorCode == service.ContentModerationErrorCodeUnavailable {
-			return service.ContentModerationErrorCodeUnavailable
-		}
 		message := strings.TrimSpace(decision.Legacy.Message)
 		if message != "" {
 			return message

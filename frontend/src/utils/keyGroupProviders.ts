@@ -14,13 +14,13 @@ const PROVIDER_BY_PLATFORM: Record<GroupPlatform, KeyGroupProvider> = {
   minimax: 'domestic',
   gemini: 'other',
   grok: 'other',
-  seedance: 'other',
   antigravity: 'other',
   composite: 'other',
   opencode_go: 'other',
   typesafe: 'other',
   command_code: 'other',
-  cline: 'other'
+  cline: 'other',
+  ollama_cloud: 'other'
 }
 
 export function getKeyGroupProvider(platform: GroupPlatform): KeyGroupProvider {

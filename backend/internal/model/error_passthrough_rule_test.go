@@ -13,7 +13,6 @@ func TestAllPlatformsIncludesEveryConcretePlatform(t *testing.T) {
 		"gemini",
 		"antigravity",
 		"grok",
-		"seedance",
 		"kimi",
 		"zhipu",
 		"deepseek",
@@ -22,5 +21,6 @@ func TestAllPlatformsIncludesEveryConcretePlatform(t *testing.T) {
 		"typesafe",
 		"command_code",
 		"cline",
+		"ollama_cloud",
 	}, AllPlatforms())
 }

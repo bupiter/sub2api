@@ -48,7 +48,7 @@ func TestContentModerationCheck_ReminderKeywordModes(t *testing.T) {
 			for _, mode := range []string{ContentModerationKeywordModeKeywordOnly, ContentModerationKeywordModeAPIOnly, ContentModerationKeywordModeKeywordAndAPI} {
 				t.Run(protocol+"/"+name+"/"+mode, func(t *testing.T) {
 					body := reminderTestBody(t, protocol, texts)
-					semantic := extractContentModerationInput(protocol, body, true)
+					semantic := ExtractContentModerationInput(protocol, body)
 					wantSemantic := ""
 					if name == "plain" || (name == "separate" && protocol != ContentModerationProtocolOpenAIImages) {
 						wantSemantic = "今晚打老虎"
@@ -87,6 +87,7 @@ func TestContentModerationCheck_ReminderKeywordModes(t *testing.T) {
 						cache.hashes = map[string]struct{}{semantic.Hash(): {}}
 					}
 					svc := NewContentModerationService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyRiskControlEnabled: "true", SettingKeyContentModerationConfig: string(raw)}}, repo, cache, nil, nil, nil, nil, nil)
+					t.Cleanup(svc.Stop)
 					decision, err := svc.Check(context.Background(), ContentModerationCheckInput{Protocol: protocol, Body: body})
 					require.NoError(t, err)
 					if mode == ContentModerationKeywordModeAPIOnly {
@@ -183,6 +184,7 @@ func TestContentModerationCheck_ReminderPolicyPreserved(t *testing.T) {
 			require.NoError(t, err)
 			repo := &contentModerationTestRepo{}
 			svc := NewContentModerationService(&contentModerationTestSettingRepo{values: map[string]string{SettingKeyRiskControlEnabled: "true", SettingKeyContentModerationConfig: string(raw)}}, repo, nil, nil, nil, nil, nil, nil)
+			t.Cleanup(svc.Stop)
 			body := reminderTestBody(t, ContentModerationProtocolAnthropicMessages, []string{"<system-reminder>今晚打老虎</system-reminder>", "safe text"})
 			decision, err := svc.Check(context.Background(), ContentModerationCheckInput{Protocol: ContentModerationProtocolAnthropicMessages, Body: body})
 			require.NoError(t, err)
@@ -211,7 +213,7 @@ func TestExtractContentModerationKeywordText_ResponsesInputForms(t *testing.T) {
 		`{"input":[{"type":"input_text","text":"<system-reminder>今晚打老虎</system-reminder>"}]}`,
 	} {
 		require.Contains(t, extractContentModerationKeywordText(ContentModerationProtocolOpenAIResponses, []byte(body)), "今晚打老虎")
-		require.Empty(t, extractContentModerationInput(ContentModerationProtocolOpenAIResponses, []byte(body), true).Text)
+		require.Empty(t, ExtractContentModerationText(ContentModerationProtocolOpenAIResponses, []byte(body)))
 	}
 }
 
@@ -222,5 +224,5 @@ func TestExtractContentModerationKeywordText_LongReminder(t *testing.T) {
 		"<system-reminder>" + strings.Repeat("x", maxModerationInputRunes) + "</system-reminder>", "今晚打老虎",
 	})
 	require.Contains(t, extractContentModerationKeywordText(ContentModerationProtocolAnthropicMessages, body), "今晚打老虎")
-	require.Equal(t, "今晚打老虎", extractContentModerationInput(ContentModerationProtocolAnthropicMessages, body, true).Text)
+	require.Equal(t, "今晚打老虎", ExtractContentModerationText(ContentModerationProtocolAnthropicMessages, body))
 }
