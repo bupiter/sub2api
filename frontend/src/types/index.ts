@@ -192,6 +192,8 @@ export interface CustomMenuItem {
   url: string
   page_slug?: string
   hide_open_button?: boolean
+  open_in_new_tab?: boolean
+  pass_user_context?: boolean
   visibility: 'user' | 'admin'
   sort_order: number
 }
@@ -595,6 +597,7 @@ export interface Group {
   long_context_pricing_enabled: boolean
   // 图片生成计费配置
   allow_image_generation: boolean
+  image_only?: boolean // Public capability summary; not the administrator model allowlist.
   allow_batch_image_generation: boolean
   image_count_billing: boolean
   image_rate_independent: boolean
