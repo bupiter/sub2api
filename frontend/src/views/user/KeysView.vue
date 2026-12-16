@@ -105,14 +105,14 @@
           </div>
           <button
             type="button"
-            class="btn btn-primary shrink-0"
+            class="btn btn-secondary shrink-0"
             data-testid="quick-connect-action"
             @click="router.push('/get-started')"
           >
             <Icon name="bolt" size="sm" />
             {{ t('quickConnect.startPage.title') }}
           </button>
-          <button @click="showCreateModal = true" class="btn btn-secondary" data-tour="keys-create-btn">
+          <button @click="showCreateModal = true" class="btn btn-primary" data-tour="keys-create-btn">
             <Icon name="plus" size="md" class="mr-2" />
             {{ t('keys.createKey') }}
           </button>
@@ -423,28 +423,24 @@
           </template>
 
           <template #cell-actions="{ row }">
-            <div class="flex flex-col items-stretch gap-3 md:flex-row md:items-center md:gap-4">
-              <div class="min-w-0 md:max-w-60">
+            <div class="flex items-center gap-2">
+              <div class="min-w-0">
                 <button
                   type="button"
                   @click="openQuickConnect(row)"
                   :disabled="Boolean(getRowConnectReason(row))"
-                  :aria-describedby="getRowConnectReason(row) ? `connect-reason-${row.id}` : `connect-hint-${row.id}`"
-                  class="btn btn-primary min-h-11 w-full justify-center gap-2 px-5 text-sm font-semibold md:w-auto"
+                  :aria-describedby="getRowConnectReason(row) ? `connect-reason-${row.id}` : undefined"
+                  class="btn btn-primary btn-sm whitespace-nowrap gap-1.5"
                   data-testid="quick-connect-row"
                 >
-                  <Icon name="bolt" size="md" />
+                  <Icon name="bolt" size="sm" />
                   {{ t('quickConnect.connectApp') }}
-                  <Icon name="arrowRight" size="sm" />
                 </button>
-                <p v-if="getRowConnectReason(row)" :id="`connect-reason-${row.id}`" class="mt-1 whitespace-normal text-xs text-gray-500 dark:text-gray-400" data-testid="quick-connect-reason">
+                <p v-if="getRowConnectReason(row)" :id="`connect-reason-${row.id}`" class="mt-1 max-w-44 whitespace-normal text-[11px] leading-4 text-gray-500 dark:text-gray-400" data-testid="quick-connect-reason">
                   {{ t(`quickConnect.reasons.${getRowConnectReason(row)}`) }}
                 </p>
-                <p v-else :id="`connect-hint-${row.id}`" class="mt-2 whitespace-normal text-xs leading-5 text-gray-600 dark:text-gray-400">
-                  {{ t(row.group?.image_only ? 'quickConnect.imageRowHint' : 'quickConnect.rowHint') }}
-                </p>
               </div>
-              <div class="flex flex-wrap items-center gap-1 border-t border-gray-100 pt-2 md:border-0 md:pt-0 dark:border-dark-700">
+              <div class="flex items-center gap-1">
               <button
                 v-if="!row.group?.image_only"
                 type="button"

@@ -1,31 +1,38 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-5xl space-y-6" data-testid="get-started-page">
-      <header class="space-y-2">
-        <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('quickConnect.startPage.heading') }}</h1>
-        <p class="max-w-3xl text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t(authStore.isSimpleMode ? 'firstUseJourney.simpleReadyBody' : 'quickConnect.startPage.description') }}</p>
+      <header class="flex flex-wrap items-start justify-between gap-4">
+        <div class="space-y-1.5">
+          <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('quickConnect.startPage.heading') }}</h1>
+          <p class="max-w-2xl text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t(authStore.isSimpleMode ? 'firstUseJourney.simpleReadyBody' : 'quickConnect.startPage.description') }}</p>
+        </div>
+        <div
+          id="connection-setup"
+          class="inline-flex rounded-xl border border-gray-200 bg-gray-100/80 p-1 scroll-mt-6 dark:border-dark-700 dark:bg-dark-800"
+          role="group"
+          :aria-label="t('quickConnect.startPage.purpose')"
+        >
+          <button
+            v-for="purpose in purposes"
+            :key="purpose.id"
+            type="button"
+            :data-testid="`scene-${purpose.id}`"
+            :disabled="createPending"
+            :aria-pressed="scene === purpose.id"
+            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+            :class="scene === purpose.id ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
+            @click="selectScene(purpose.id)"
+          >
+            <Icon :name="purpose.icon" size="sm" />
+            <span>{{ t(`quickConnect.startPage.${purpose.id === 'code' ? 'develop' : 'image'}`) }}</span>
+          </button>
+        </div>
       </header>
       <FirstUseJourney v-if="!authStore.isAdmin" :phase="fundingPhase" :balance="availableBalance" :loading="fundingLoading"
         :simple-mode="authStore.isSimpleMode"
         :online-available="onlineAvailable" :can-redeem="canRedeem" :subscription-only="subscriptionOnly"
         :key-ready="keyReady" :request-count="journeyRequestCount" :scene="scene" :busy="createPending" :contact-info="appStore.cachedPublicSettings?.contact_info"
         @refresh="refreshJourney" @continue="focusSetup" />
-
-      <section id="connection-setup" class="space-y-3 scroll-mt-6" :aria-label="t('quickConnect.startPage.purpose')">
-        <h2 class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ t('quickConnect.startPage.purpose') }}</h2>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <button v-for="purpose in purposes" :key="purpose.id" type="button" :data-testid="`scene-${purpose.id}`"
-            :disabled="createPending"
-            :aria-pressed="scene === purpose.id" class="flex items-start gap-4 rounded-xl border p-5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-            :class="scene === purpose.id ? 'border-primary-500 bg-primary-50 dark:border-primary-500 dark:bg-primary-950/30' : 'border-gray-200 bg-white hover:border-primary-300 dark:border-dark-700 dark:bg-dark-800 dark:hover:border-primary-600'"
-            @click="selectScene(purpose.id)">
-            <Icon :name="purpose.icon" size="lg" class="mt-0.5 shrink-0 text-primary-600 dark:text-primary-400" />
-            <span class="min-w-0 space-y-1"><span class="block font-semibold text-gray-900 dark:text-white">{{ t(`quickConnect.startPage.${purpose.id === 'code' ? 'develop' : 'image'}`) }}</span>
-              <span class="block text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t(`quickConnect.startPage.${purpose.id === 'code' ? 'developDescription' : 'imageDescription'}`) }}</span></span>
-            <Icon v-if="scene === purpose.id" name="checkCircle" size="sm" class="ml-auto shrink-0 text-primary-600 dark:text-primary-400" />
-          </button>
-        </div>
-      </section>
 
       <p v-if="missingRequestedKey" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200" role="status">{{ t('quickConnect.startPage.keyMissing') }}</p>
       <div v-if="createdKeyNotice" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary-200 bg-primary-50 p-4 text-sm text-primary-800 dark:border-primary-800 dark:bg-primary-950/30 dark:text-primary-200" role="status" data-testid="created-in-place">
@@ -136,7 +143,12 @@ async function loadKeys() {
   loadError.value = false
   try {
     const result = await readAllConnectKeys((page, signal) => keysAPI.list(page, 100, undefined, { signal }), current.signal)
-    if (version === requestVersion) keys.value = result
+    if (version === requestVersion) {
+      keys.value = result
+      if (requestedKeyId.value !== null && result.some(item => item.id === requestedKeyId.value)) {
+        void focusConnection()
+      }
+    }
   } catch {
     if (version === requestVersion && !current.signal.aborted) loadError.value = true
   } finally {

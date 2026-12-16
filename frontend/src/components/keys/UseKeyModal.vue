@@ -317,8 +317,14 @@ const emit = defineEmits<Emits>()
 const { t } = useI18n()
 const { copyToClipboard: clipboardCopy } = useClipboard()
 
+const detectDefaultShellTab = (isOpenAIStyle: boolean): string => {
+  if (typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent || '')) {
+    return isOpenAIStyle ? 'windows' : 'powershell'
+  }
+  return 'unix'
+}
 const copiedIndex = ref<number | null>(null)
-const activeTab = ref<string>('unix')
+const activeTab = ref<string>(detectDefaultShellTab(false))
 const activeClientTab = ref<string>('claude')
 type CodexAuthMode = 'legacy' | 'api-key'
 const codexAuthMode = ref<CodexAuthMode>('api-key')

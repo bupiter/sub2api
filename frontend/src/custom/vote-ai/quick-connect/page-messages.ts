@@ -1,8 +1,8 @@
 export const startPageMessages = {
   zh: {
     title: '开始使用',
-    heading: '把 AI 接入你的日常工具',
-    description: '从准备额度到创建密钥、接入应用，都有下一步引导。已有余额或有效订阅可以直接继续。',
+    heading: '3 步开启 AI 编程',
+    description: '选工具、点下载、一键导入，全程图形界面完成，无需手动敲命令。',
     progressLabel: '首次接入进度', accountReady: '账户已就绪', prepareKey: '创建或选择密钥', connectApp: '连接应用',
     createInPlace: '创建你的接入密钥', keyMeaning: 'API 密钥可以理解为应用连接本站的通行证。创建后，我们会帮你填入接入配置。',
     useExisting: '使用已有密钥', createAnother: '在这里创建新密钥', manageLater: '管理全部密钥',
@@ -41,8 +41,8 @@ export const startPageMessages = {
     helpBody: '需要 AI 帮你写代码，选择“电脑开发”；需要生成或修改图片，选择“图片创作”。高级配置可以稍后再看。',
   },
   en: {
-    title: 'Get started', heading: 'Connect AI to your everyday tools',
-    description: 'Follow the steps from credits to keys and app connection. Continue directly if you already have a balance or an active subscription.',
+    title: 'Get started', heading: 'Start AI coding in 3 steps',
+    description: 'Pick a coding agent, download, and import in one click—no terminal commands required.',
     progressLabel: 'First connection progress', accountReady: 'Account ready', prepareKey: 'Create or select a key', connectApp: 'Connect your app',
     createInPlace: 'Create your connection key', keyMeaning: 'An API key lets an app connect to this site. After you create one, we will include it in the connection configuration.',
     useExisting: 'Use an existing key', createAnother: 'Create a new key here', manageLater: 'Manage all keys',
