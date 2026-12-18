@@ -488,7 +488,7 @@ export default {
     latencyFirstToken: 'First',
     latencyDuration: 'Total',
     outputTps: 'Output TPS',
-    outputTpsHint: 'Output tokens divided by total duration, including first-token wait, in tok/s. Output tokens may include reasoning tokens.',
+    outputTpsHint: 'Output tokens divided by generation time (total minus first-token wait; falls back to total duration), in tok/s.',
     time: 'Time',
     ws: 'WS',
     stream: 'Stream',

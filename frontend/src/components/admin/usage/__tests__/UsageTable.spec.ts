@@ -211,7 +211,7 @@ describe('admin UsageTable tooltip', () => {
     }
   })
 
-  it('shows output TPS in the latency cell using total duration', () => {
+  it('shows output TPS in the latency cell using pure generation duration', () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 1000, duration_ms: 20_000, first_token_ms: 10_000 }
     const wrapper = mount(UsageTable, {
       props: {
@@ -221,7 +221,7 @@ describe('admin UsageTable tooltip', () => {
       },
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
     })
-    expect(wrapper.findAll('[data-testid="output-tps"]').map(cell => cell.text())).toEqual(['50.0 tok/s', '—', '—'])
+    expect(wrapper.findAll('[data-testid="output-tps"]').map(cell => cell.text())).toEqual(['100.0 tok/s', '—', '—'])
     expect(wrapper.text()).toContain('Output TPS')
   })
 

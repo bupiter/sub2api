@@ -28,16 +28,26 @@ describe('formatUsageOutputRate', () => {
   const row = {
     output_tokens: 1000,
     duration_ms: 20_000,
+    first_token_ms: null as number | null,
     image_count: 0,
     image_output_tokens: 0,
     billing_mode: 'token',
   }
 
   it.each(['sync', 'stream', 'ws_v2', 'cyber', undefined] as const)(
-    'uses total duration for %s requests', (request_type) => {
+    'falls back to total duration for %s requests without first_token_ms', (request_type) => {
       expect(formatUsageOutputRate({ ...row, request_type })).toBe('50.0 tok/s')
     }
   )
+
+  it('uses pure generation time (duration_ms - first_token_ms) when first_token_ms is valid', () => {
+    expect(formatUsageOutputRate({ ...row, output_tokens: 146, duration_ms: 6840, first_token_ms: 4870 })).toBe('74.1 tok/s')
+    expect(formatUsageOutputRate({ ...row, output_tokens: 1000, duration_ms: 20_000, first_token_ms: 10_000 })).toBe('100.0 tok/s')
+  })
+
+  it.each([0, -100, 20_000, 25_000, NaN])('falls back to total duration when first_token_ms is %s', (first_token_ms) => {
+    expect(formatUsageOutputRate({ ...row, first_token_ms })).toBe('50.0 tok/s')
+  })
 
   it('rounds to one decimal place', () => {
     expect(formatUsageOutputRate({ ...row, output_tokens: 101, duration_ms: 3000 })).toBe('33.7 tok/s')
