@@ -226,6 +226,31 @@
               <p v-if="importStatus !== 'error'" class="mt-1 text-gray-600 dark:text-gray-300">{{ t(importStatus === 'uncertain' ? 'quickConnect.importUncertainHint' : 'quickConnect.importPendingHint') }}</p>
               <button v-if="importStatus === 'uncertain' || importStatus === 'error'" type="button" class="mt-1.5 font-medium text-primary-600 underline dark:text-primary-400" @click="showInstallHelp = true">{{ t('quickConnect.showInstall') }}</button>
             </div>
+            <div v-if="showFallbackCopyCard && selectedImportConfig && currentKey" class="rounded-lg border border-primary-200/80 bg-white/90 p-3 text-xs dark:border-primary-800/60 dark:bg-dark-800" data-testid="connect-fallback-copy">
+              <p class="font-semibold text-gray-900 dark:text-white">{{ t('quickConnect.fallbackTitle') }}</p>
+              <p class="mt-0.5 text-gray-500 dark:text-gray-400">{{ t('quickConnect.fallbackHint') }}</p>
+              <div class="mt-2.5 space-y-1.5">
+                <div class="flex items-center justify-between gap-2 rounded-md bg-gray-50 px-2.5 py-1.5 dark:bg-dark-900/60">
+                  <span class="shrink-0 text-gray-500 dark:text-gray-400">{{ t('quickConnect.fallbackEndpoint') }}</span>
+                  <code class="min-w-0 flex-1 truncate text-right font-mono text-gray-800 dark:text-gray-200">{{ selectedImportConfig.endpoint }}</code>
+                  <button type="button" class="shrink-0 font-medium text-primary-600 hover:underline dark:text-primary-400" @click="copyFallbackField('endpoint', selectedImportConfig.endpoint)">{{ t(fallbackCopiedField === 'endpoint' ? 'quickConnect.fallbackCopied' : 'quickConnect.fallbackCopy') }}</button>
+                </div>
+                <div class="flex items-center justify-between gap-2 rounded-md bg-gray-50 px-2.5 py-1.5 dark:bg-dark-900/60">
+                  <span class="shrink-0 text-gray-500 dark:text-gray-400">{{ t('quickConnect.fallbackKey') }}</span>
+                  <code class="min-w-0 flex-1 truncate text-right font-mono text-gray-800 dark:text-gray-200">••••{{ keySuffix(currentKey.key) }}</code>
+                  <button type="button" class="shrink-0 font-medium text-primary-600 hover:underline dark:text-primary-400" @click="copyFallbackField('key', currentKey.key)">{{ t(fallbackCopiedField === 'key' ? 'quickConnect.fallbackCopied' : 'quickConnect.fallbackCopy') }}</button>
+                </div>
+                <div v-if="effectiveImportModel" class="flex items-center justify-between gap-2 rounded-md bg-gray-50 px-2.5 py-1.5 dark:bg-dark-900/60">
+                  <span class="shrink-0 text-gray-500 dark:text-gray-400">{{ t('quickConnect.fallbackModel') }}</span>
+                  <code class="min-w-0 flex-1 truncate text-right font-mono text-gray-800 dark:text-gray-200">{{ effectiveImportModel }}</code>
+                  <button type="button" class="shrink-0 font-medium text-primary-600 hover:underline dark:text-primary-400" @click="copyFallbackField('model', effectiveImportModel)">{{ t(fallbackCopiedField === 'model' ? 'quickConnect.fallbackCopied' : 'quickConnect.fallbackCopy') }}</button>
+                </div>
+              </div>
+              <button type="button" class="mt-2 inline-flex items-center gap-1 font-medium text-primary-600 hover:underline dark:text-primary-400" @click="copyCcSwitchDeeplink">
+                <Icon name="copy" size="xs" />
+                <span>{{ t(fallbackCopiedField === 'deeplink' ? 'quickConnect.fallbackCopied' : 'quickConnect.fallbackCopyDeeplink') }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -337,6 +362,7 @@ const ccSwitchDownloadStatus = ref<'idle' | 'loading' | 'error'>('idle')
 const ccSwitchVersion = ref('latest')
 const ccSwitchVersions = ref<CCSwitchReleaseVersion[]>([])
 const copyStatus = ref<'idle' | 'success' | 'error'>('idle')
+const fallbackCopiedField = ref<'endpoint' | 'key' | 'model' | 'deeplink' | null>(null)
 const setupError = ref('')
 const PROTOCOL_FAILURE_DELAY_MS = 1800
 let protocolCheckTimer: ReturnType<typeof setTimeout> | null = null
@@ -403,6 +429,8 @@ watch(() => props.initialKeyId, () => { createKeyOpen.value = false })
 const currentKeyCompatible = computed(() => !!currentKey.value && isKeyCompatible(currentKey.value, selectedApp.value))
 const canImport = computed(() => canUseKey.value && currentKeyCompatible.value && !!selectedImportConfig.value?.importable)
 const isCnOaiSetup = computed(() => selectedApp.value === 'codex' && isCnOaiGroup(currentKey.value?.group))
+const effectiveImportModel = computed(() => selectedModel.value.trim() || selectedImportConfig.value?.model || '')
+const showFallbackCopyCard = computed(() => canImport.value && !isCnOaiSetup.value && (activeOs.value === 'linux' || importStatus.value === 'uncertain' || importStatus.value === 'error'))
 const installStep = computed(() => ({
   url: selectedApp.value === 'codex' ? CODEX_DOWNLOAD_URLS[activeOs.value] : CC_SWITCH_CLIENT_INSTALL_URLS[selectedApp.value],
   button: selectedApp.value === 'codex' && activeOs.value !== 'linux' ? t('quickConnect.downloadApp', { app: 'Codex' }) : t('quickConnect.openAppGuide')
@@ -423,6 +451,7 @@ function syncSelectedKey(preferInitial = false): void {
 function resetImport(): void {
   clearProtocolCheck()
   importStatus.value = 'idle'
+  fallbackCopiedField.value = null
   setupError.value = ''
   copyStatus.value = 'idle'
   showManualConfig.value = false
@@ -555,13 +584,28 @@ function startProtocolCheck(): void {
     }
   }, PROTOCOL_FAILURE_DELAY_MS)
 }
-function openCcSwitch(): void {
-  if (!canImport.value || !currentKey.value || !effectivePlatform.value || isCnOaiSetup.value) return
-  const deeplink = buildCcSwitchImportDeeplink({
+function buildCurrentDeeplink(): string | null {
+  if (!canImport.value || !currentKey.value || !effectivePlatform.value || isCnOaiSetup.value) return null
+  return buildCcSwitchImportDeeplink({
     baseUrl: props.baseUrl, platform: effectivePlatform.value, clientType: 'claude', app: selectedApp.value,
-    model: selectedModel.value.trim() || selectedImportConfig.value?.model || undefined,
+    model: effectiveImportModel.value || undefined,
     providerName: props.providerName, apiKey: currentKey.value.key, usageScript: CC_SWITCH_USAGE_SCRIPT
   })
+}
+async function copyFallbackField(field: 'endpoint' | 'key' | 'model', value: string): Promise<void> {
+  if (!value) return
+  const ok = await clipboardCopy(value, t('quickConnect.fallbackCopied'))
+  if (ok) fallbackCopiedField.value = field
+}
+async function copyCcSwitchDeeplink(): Promise<void> {
+  const deeplink = buildCurrentDeeplink()
+  if (!deeplink) return
+  const ok = await clipboardCopy(deeplink, t('quickConnect.fallbackCopied'))
+  if (ok) fallbackCopiedField.value = 'deeplink'
+}
+function openCcSwitch(): void {
+  const deeplink = buildCurrentDeeplink()
+  if (!deeplink) return
   importStatus.value = 'pending'
   startProtocolCheck()
   try { window.open(deeplink, '_self') } catch {
