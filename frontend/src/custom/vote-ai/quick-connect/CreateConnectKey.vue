@@ -1,16 +1,11 @@
 <template>
-  <section class="space-y-4 rounded-xl border border-primary-200 bg-white p-4 dark:border-primary-800 dark:bg-dark-800" data-testid="create-connect-key">
-    <div>
-      <p class="mt-1 text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t('quickCreateKey.explanation') }}</p>
-      <p class="mt-2 text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('quickCreateKey.noPayment') }}</p>
-    </div>
-
-    <p v-if="loading" role="status" class="text-sm text-gray-500">{{ t('quickCreateKey.loading') }}</p>
-    <div v-else-if="loadError" role="alert" class="space-y-3 text-sm text-red-700 dark:text-red-300">
+  <section class="space-y-4" data-testid="create-connect-key">
+    <p v-if="loading" role="status" class="py-4 text-sm text-gray-500 dark:text-gray-400">{{ t('quickCreateKey.loading') }}</p>
+    <div v-else-if="loadError" role="alert" class="space-y-3 rounded-xl border border-red-200 bg-red-50/60 p-4 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300">
       <p>{{ t('quickCreateKey.loadError') }}</p>
       <button type="button" class="btn btn-secondary btn-sm" data-testid="create-key-reload" @click="loadGroups">{{ t('quickCreateKey.retry') }}</button>
     </div>
-    <div v-else-if="!availableGroups.length" class="space-y-2 text-sm" data-testid="create-key-no-groups" role="status">
+    <div v-else-if="!availableGroups.length" class="space-y-2 rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm dark:border-dark-700 dark:bg-dark-900/40" data-testid="create-key-no-groups" role="status">
       <p class="font-medium text-gray-900 dark:text-white">{{ t(scene === 'image' ? 'quickCreateKey.noImageGroups' : 'quickCreateKey.noTextGroups') }}</p>
       <p class="leading-6 text-gray-500 dark:text-gray-400">{{ t('quickCreateKey.noGroupsHelp') }}</p>
       <slot name="empty-actions">
@@ -19,55 +14,89 @@
     </div>
     <form v-else class="space-y-4" data-testid="create-key-form" @submit.prevent="createKey">
       <fieldset :disabled="creating || completed" class="space-y-3">
-        <legend class="text-sm font-medium text-gray-900 dark:text-white">{{ t('quickCreateKey.group') }}</legend>
-        <p class="text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t(availableGroups.length === 1 ? 'quickCreateKey.onlyGroup' : 'quickCreateKey.groupHelp') }}</p>
-        <label
-          v-for="group in availableGroups"
-          :key="group.id"
-          class="flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors"
-          :class="selectedGroupId === group.id ? 'border-primary-500 bg-primary-50/50 dark:bg-primary-900/10' : 'border-gray-200 dark:border-dark-600'"
-          :data-testid="`create-key-group-${group.id}`"
-        >
-          <input v-model="selectedGroupId" type="radio" name="connect-key-group" :value="group.id" class="mt-1 shrink-0 accent-primary-600" />
-          <span class="min-w-0 flex-1 space-y-2">
-            <GroupOptionItem
-              :name="group.name"
-              :description="group.description"
-              :platform="group.platform"
-              :subscription-type="group.subscription_type"
-              :rate-multiplier="scene === 'text' ? group.rate_multiplier : undefined"
-              :user-rate-multiplier="scene === 'text' ? userGroupRates[group.id] : null"
-              :peak-rate-enabled="scene === 'text' && group.peak_rate_enabled"
-              :peak-start="group.peak_start"
-              :peak-end="group.peak_end"
-              :peak-rate-multiplier="group.peak_rate_multiplier"
-              :show-checkmark="false"
-            />
-            <span class="block text-xs leading-5 text-gray-600 dark:text-gray-300">{{ t(group.subscription_type === 'subscription' ? 'quickCreateKey.subscription' : 'quickCreateKey.standard') }}</span>
-            <span v-if="scene === 'text' && app" class="block text-xs leading-5 text-primary-700 dark:text-primary-300">{{ compatibilityLabel(group) }}</span>
-            <template v-if="scene === 'image'">
-              <span class="block text-xs leading-5 text-gray-500 dark:text-gray-400">{{ t('quickCreateKey.imagePricing') }}</span>
-              <span v-for="price in imagePrices(group)" :key="price.size" class="block text-xs text-gray-500 dark:text-gray-400">{{ t('quickCreateKey.imagePrice', price) }}</span>
-            </template>
-          </span>
-        </label>
-        <label class="block text-sm text-gray-900 dark:text-white">
-          <span>{{ t('quickCreateKey.name') }}</span>
-          <input v-model="name" type="text" maxlength="100" autocomplete="off" :placeholder="defaultName" class="input mt-2 w-full" data-testid="create-key-name" />
-          <span class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ t('quickCreateKey.nameHelp') }}</span>
-        </label>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <legend class="text-sm font-semibold text-gray-900 dark:text-white">{{ t('quickCreateKey.group') }}</legend>
+          <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('quickCreateKey.freeCreateHint') }}</span>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <label
+            v-for="group in primaryGroups"
+            :key="group.id"
+            class="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition-all"
+            :class="selectedGroupId === group.id ? 'border-primary-500 bg-primary-50/70 ring-1 ring-primary-500/30 dark:border-primary-500 dark:bg-primary-950/30' : 'border-gray-200 bg-white hover:border-primary-300 dark:border-dark-600 dark:bg-dark-800'"
+            :data-testid="`create-key-group-${group.id}`"
+          >
+            <input v-model="selectedGroupId" type="radio" name="connect-key-group" :value="group.id" class="mt-0.5 shrink-0 accent-primary-600" />
+            <span class="min-w-0 flex-1">
+              <span class="flex items-center justify-between gap-2">
+                <span class="truncate text-sm font-semibold text-gray-900 dark:text-white">{{ group.name }}</span>
+                <span v-if="groupRateBadge(group)" class="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">{{ groupRateBadge(group) }}</span>
+              </span>
+              <span v-if="group.description" class="mt-1 line-clamp-1 block text-xs text-gray-500 dark:text-gray-400" :title="group.description">{{ group.description }}</span>
+              <span v-else class="mt-1 block text-xs text-gray-500 dark:text-gray-400">{{ t(group.subscription_type === 'subscription' ? 'quickCreateKey.subscriptionShort' : 'quickCreateKey.standardShort') }}</span>
+              <span v-if="scene === 'text' && app && isCnOaiGroup(group) && supportsAutomaticConfig(group, app)" class="mt-1 block text-[11px] font-medium text-primary-700 dark:text-primary-300">{{ t('quickCreateKey.cnOai') }}</span>
+              <span v-if="scene === 'image' && imagePrices(group).length" class="mt-1 block truncate text-[11px] text-gray-500 dark:text-gray-400">
+                {{ imagePrices(group).map(p => `${p.size} $${p.price}`).join(' · ') }}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <details v-if="manualOnlyGroups.length" class="rounded-xl border border-gray-200/80 bg-gray-50/60 px-3 py-2 text-xs dark:border-dark-700 dark:bg-dark-900/30" data-testid="create-key-manual-groups">
+          <summary class="cursor-pointer font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200">
+            {{ t('quickCreateKey.otherManualGroups', { count: manualOnlyGroups.length, app: appLabel }) }}
+          </summary>
+          <div class="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label
+              v-for="group in manualOnlyGroups"
+              :key="group.id"
+              class="flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 transition-colors"
+              :class="selectedGroupId === group.id ? 'border-primary-500 bg-primary-50/60 dark:bg-primary-950/30' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'"
+              :data-testid="`create-key-group-${group.id}`"
+            >
+              <input v-model="selectedGroupId" type="radio" name="connect-key-group" :value="group.id" class="mt-0.5 shrink-0 accent-primary-600" />
+              <span class="min-w-0 flex-1">
+                <span class="flex items-center justify-between gap-2">
+                  <span class="truncate text-xs font-semibold text-gray-900 dark:text-white">{{ group.name }}</span>
+                  <span v-if="groupRateBadge(group)" class="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600 dark:bg-dark-700 dark:text-gray-300">{{ groupRateBadge(group) }}</span>
+                </span>
+                <span v-if="group.description" class="mt-0.5 line-clamp-1 block text-[11px] text-gray-500 dark:text-gray-400">{{ group.description }}</span>
+              </span>
+            </label>
+          </div>
+        </details>
+
+        <div>
+          <button
+            v-if="!showCustomName"
+            type="button"
+            class="text-xs font-medium text-gray-500 hover:text-primary-600 dark:text-gray-400 dark:hover:text-primary-300"
+            @click="showCustomName = true"
+          >
+            {{ t('quickCreateKey.customizeName', { name: defaultName }) }}
+          </button>
+          <label v-else class="block text-xs text-gray-700 dark:text-gray-300">
+            <span>{{ t('quickCreateKey.name') }}</span>
+            <input v-model="name" type="text" maxlength="100" autocomplete="off" :placeholder="defaultName" class="input mt-1.5 h-9 w-full max-w-sm text-sm" data-testid="create-key-name" />
+          </label>
+        </div>
       </fieldset>
-      <div v-if="createError" role="alert" class="space-y-2 text-sm text-red-700 dark:text-red-300" data-testid="create-key-error">
+
+      <div v-if="createError" role="alert" class="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/20 dark:text-red-300" data-testid="create-key-error">
         <p>{{ t(createError) }}</p>
         <button v-if="createError === 'quickCreateKey.groupDenied'" type="button" class="btn btn-secondary btn-sm" @click="loadGroups">{{ t('quickCreateKey.retry') }}</button>
         <button v-else type="button" class="btn btn-secondary btn-sm" data-testid="create-key-check-existing" @click="emit('refresh-keys')">{{ t('quickCreateKey.checkExisting') }}</button>
       </div>
-      <p v-if="completed" role="status" class="text-sm text-green-700 dark:text-green-300">{{ t('quickCreateKey.created') }}</p>
-      <button type="submit" class="btn btn-primary w-full sm:w-auto" :disabled="!selectedGroup || creating || completed" data-testid="create-key-submit">
-        {{ t(creating ? 'quickCreateKey.creating' : 'quickCreateKey.create') }}
-      </button>
+      <p v-if="completed" role="status" class="text-sm text-emerald-700 dark:text-emerald-300">{{ t('quickCreateKey.created') }}</p>
+
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <button v-if="showCancel" type="button" class="text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white" :disabled="creating" data-testid="create-key-cancel" @click="emit('cancel')">{{ t('quickCreateKey.cancel') }}</button>
+        <button type="submit" class="btn btn-primary min-h-10 w-full justify-center px-5 sm:ml-auto sm:w-auto" :disabled="!selectedGroup || creating || completed" data-testid="create-key-submit">
+          {{ t(creating ? 'quickCreateKey.creating' : 'quickCreateKey.create') }}
+        </button>
+      </div>
     </form>
-    <button v-if="showCancel" type="button" class="text-sm text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white" :disabled="creating" data-testid="create-key-cancel" @click="emit('cancel')">{{ t('quickCreateKey.cancel') }}</button>
   </section>
 </template>
 
@@ -76,7 +105,6 @@ import { computed, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
 import { keysAPI, userGroupsAPI } from '@/api'
-import GroupOptionItem from '@/components/common/GroupOptionItem.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { ApiKey, Group } from '@/types'
 import { CC_SWITCH_APP_CATALOG, type CcSwitchAppType } from '@/utils/ccswitchImport'
@@ -92,6 +120,7 @@ const groups = ref<Group[]>([])
 const userGroupRates = ref<Record<number, number>>({})
 const selectedGroupId = ref<number | null>(null)
 const name = ref('')
+const showCustomName = ref(false)
 const loading = ref(true)
 const loadError = ref(false)
 const creating = ref(false)
@@ -103,23 +132,33 @@ let readSequence = 0
 let identitySequence = 0
 let active = true
 
-// Availability and subscription permission come from the same user API as KeysView.
-// Capability flags, rather than group names, determine the creation scene.
 const availableGroups = computed(() => groups.value.filter(group =>
   (!group.status || group.status === 'active') && (props.scene === 'image'
     ? group.platform === 'openai' && group.image_only === true && group.allow_image_generation === true
     : !group.image_only),
 ))
+
+const compatibleGroups = computed(() => {
+  if (props.scene !== 'text' || !props.app) return availableGroups.value
+  return availableGroups.value.filter(group => supportsAutomaticConfig(group, props.app!))
+})
+
+const primaryGroups = computed(() => compatibleGroups.value.length ? compatibleGroups.value : availableGroups.value)
+const manualOnlyGroups = computed(() => {
+  if (props.scene !== 'text' || !props.app || !compatibleGroups.value.length) return []
+  return availableGroups.value.filter(group => !supportsAutomaticConfig(group, props.app!))
+})
+
 const selectedGroup = computed(() => availableGroups.value.find(group => group.id === selectedGroupId.value))
 const appLabel = computed(() => CC_SWITCH_APP_CATALOG.find(app => app.id === props.app)?.label || t('quickCreateKey.defaultApp'))
 const defaultName = computed(() => props.scene === 'image' ? t('quickCreateKey.defaultImageName') : t('quickCreateKey.defaultTextName', { app: appLabel.value }))
 
-// Other groups stay selectable for their existing manual guides; never switch
-// billing groups to match an app.
-function compatibilityLabel(group: Group): string {
-  if (props.app === 'codex' && isCnOaiGroup(group) && supportsAutomaticConfig(group, props.app)) return t('quickCreateKey.cnOai')
-  const direct = props.app ? supportsAutomaticConfig(group, props.app) : false
-  return t(direct ? 'quickCreateKey.direct' : 'quickCreateKey.manual', { app: appLabel.value })
+function groupRateBadge(group: Group): string {
+  if (group.subscription_type === 'subscription') return t('quickCreateKey.subscriptionBadge')
+  if (props.scene !== 'text') return ''
+  const rate = userGroupRates.value[group.id] ?? group.rate_multiplier
+  if (typeof rate === 'number' && Number.isFinite(rate)) return `${rate}x`
+  return ''
 }
 
 function imagePrices(group: Group): Array<{ size: string; price: number }> {
@@ -130,9 +169,13 @@ function imagePrices(group: Group): Array<{ size: string; price: number }> {
   ].filter((entry): entry is { size: string; price: number } => typeof entry.price === 'number' && Number.isFinite(entry.price) && entry.price >= 0)
 }
 
-watch(availableGroups, available => {
-  if (available.some(group => group.id === selectedGroupId.value)) return
-  selectedGroupId.value = available.length === 1 ? available[0].id : null
+watch([primaryGroups, availableGroups], ([primary, available]) => {
+  if (selectedGroupId.value !== null && primary.some(group => group.id === selectedGroupId.value)) return
+  if (primary.length) {
+    selectedGroupId.value = primary[0].id
+    return
+  }
+  selectedGroupId.value = available[0]?.id ?? null
 })
 
 async function loadGroups(): Promise<void> {
@@ -178,14 +221,12 @@ async function createKey(): Promise<void> {
   creating.value = true
   createError.value = ''
   try {
-    // This mutation only runs on an explicit submit; no automatic retries.
     const created = await keysAPI.create(name.value.trim() || defaultName.value, group.id)
     if (!active || identity !== identitySequence || userId !== auth.user?.id) return
     completed.value = true
     emit('created', { ...created, group: created.group ?? (created.group_id === group.id ? group : undefined) })
   } catch (error) {
     if (!active || identity !== identitySequence || userId !== auth.user?.id) return
-    // Do not render raw backend errors, which can carry credentials or internals.
     createError.value = extractApiErrorCode(error) === 'GROUP_NOT_ALLOWED' ? 'quickCreateKey.groupDenied' : 'quickCreateKey.createError'
   } finally {
     if (active && identity === identitySequence && userId === auth.user?.id) creating.value = false
@@ -195,6 +236,7 @@ async function createKey(): Promise<void> {
 watch(() => auth.user?.id, () => {
   identitySequence++
   name.value = ''
+  showCustomName.value = false
   creating.value = false
   completed.value = false
   void loadGroups()
