@@ -39,6 +39,12 @@ export const startPageMessages = {
     quickLinkDescription: '安装客户端、选择密钥，按步骤完成导入。',
     helpTitle: '不确定该怎么选？',
     helpBody: '需要 AI 帮你写代码，选择“电脑开发”；需要生成或修改图片，选择“图片创作”。高级配置可以稍后再看。',
+    balancePill: '余额 {balance}',
+    subscriptionPill: '订阅生效中',
+    emptyBalancePill: '余额不足',
+    goRecharge: '去充值',
+    goRedeem: '去兑换',
+    refreshBalance: '刷新额度',
   },
   en: {
     title: 'Get started', heading: 'Start AI coding in 3 steps',
@@ -71,5 +77,11 @@ export const startPageMessages = {
     selectedImageKey: 'Select in the workspace: {name} · {group} · ending {suffix}',
     quickLinkDescription: 'Install a client, select your key and follow the import steps.',
     helpTitle: 'Not sure what to choose?', helpBody: 'Choose development for coding assistance, or image creation to generate and edit images. Advanced configuration can wait.',
+    balancePill: 'Balance {balance}',
+    subscriptionPill: 'Active plan',
+    emptyBalancePill: 'No balance',
+    goRecharge: 'Recharge',
+    goRedeem: 'Redeem',
+    refreshBalance: 'Refresh balance',
   }
 }

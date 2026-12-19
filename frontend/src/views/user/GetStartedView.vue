@@ -1,43 +1,54 @@
 <template>
   <AppLayout>
-    <div class="mx-auto max-w-5xl space-y-6" data-testid="get-started-page">
-      <header class="flex flex-wrap items-start justify-between gap-4">
-        <div class="space-y-1.5">
-          <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-white">{{ t('quickConnect.startPage.heading') }}</h1>
-          <p class="max-w-2xl text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t(authStore.isSimpleMode ? 'firstUseJourney.simpleReadyBody' : 'quickConnect.startPage.description') }}</p>
+    <div class="mx-auto max-w-5xl space-y-4" data-testid="get-started-page">
+      <header class="flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-1">
+          <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-2xl">{{ t('quickConnect.startPage.heading') }}</h1>
+          <p class="max-w-2xl text-sm text-gray-500 dark:text-gray-400">{{ t(authStore.isSimpleMode ? 'firstUseJourney.simpleReadyBody' : 'quickConnect.startPage.description') }}</p>
         </div>
-        <div
-          id="connection-setup"
-          class="inline-flex rounded-xl border border-gray-200 bg-gray-100/80 p-1 scroll-mt-6 dark:border-dark-700 dark:bg-dark-800"
-          role="group"
-          :aria-label="t('quickConnect.startPage.purpose')"
-        >
-          <button
-            v-for="purpose in purposes"
-            :key="purpose.id"
-            type="button"
-            :data-testid="`scene-${purpose.id}`"
-            :disabled="createPending"
-            :aria-pressed="scene === purpose.id"
-            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
-            :class="scene === purpose.id ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
-            @click="selectScene(purpose.id)"
+        <div class="flex flex-wrap items-center gap-2.5">
+          <!-- Compact Funding Status Pill (replaces the old tall FirstUseJourney block) -->
+          <div v-if="!authStore.isAdmin && fundingPhase !== 'unknown' && fundingPhase !== 'simple'" class="inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs" :class="fundingPhase === 'empty' ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-200' : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-200'" data-testid="funding-status-pill">
+            <Icon :name="fundingPhase === 'empty' ? 'exclamationCircle' : 'checkCircle'" size="xs" />
+            <span v-if="fundingPhase === 'balance'" class="font-medium">{{ t('quickConnect.startPage.balancePill', { balance: formattedBalance }) }}</span>
+            <span v-else-if="fundingPhase === 'subscription'" class="font-medium">{{ t('quickConnect.startPage.subscriptionPill') }}</span>
+            <template v-else>
+              <span class="font-medium">{{ t('quickConnect.startPage.emptyBalancePill') }}</span>
+              <RouterLink v-if="onlineAvailable" to="/purchase" class="font-semibold underline hover:opacity-80">{{ t('quickConnect.startPage.goRecharge') }}</RouterLink>
+              <RouterLink v-if="canRedeem" to="/redeem" class="font-semibold underline hover:opacity-80">{{ t('quickConnect.startPage.goRedeem') }}</RouterLink>
+            </template>
+            <button type="button" class="ml-0.5 rounded p-0.5 opacity-70 hover:opacity-100 disabled:opacity-40" :disabled="fundingLoading" :title="t('quickConnect.startPage.refreshBalance')" @click="refreshFunding">
+              <Icon name="refresh" size="xs" :class="{ 'animate-spin': fundingLoading }" />
+            </button>
+          </div>
+
+          <div
+            class="inline-flex rounded-xl border border-gray-200 bg-gray-100/80 p-1 dark:border-dark-700 dark:bg-dark-800"
+            role="group"
+            :aria-label="t('quickConnect.startPage.purpose')"
           >
-            <Icon :name="purpose.icon" size="sm" />
-            <span>{{ t(`quickConnect.startPage.${purpose.id === 'code' ? 'develop' : 'image'}`) }}</span>
-          </button>
+            <button
+              v-for="purpose in purposes"
+              :key="purpose.id"
+              type="button"
+              :data-testid="`scene-${purpose.id}`"
+              :disabled="createPending"
+              :aria-pressed="scene === purpose.id"
+              class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
+              :class="scene === purpose.id ? 'bg-white text-primary-700 shadow-sm dark:bg-dark-700 dark:text-primary-300' : 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white'"
+              @click="selectScene(purpose.id)"
+            >
+              <Icon :name="purpose.icon" size="sm" />
+              <span>{{ t(`quickConnect.startPage.${purpose.id === 'code' ? 'develop' : 'image'}`) }}</span>
+            </button>
+          </div>
         </div>
       </header>
-      <FirstUseJourney v-if="!authStore.isAdmin" :phase="fundingPhase" :balance="availableBalance" :loading="fundingLoading"
-        :simple-mode="authStore.isSimpleMode"
-        :online-available="onlineAvailable" :can-redeem="canRedeem" :subscription-only="subscriptionOnly"
-        :key-ready="keyReady" :request-count="journeyRequestCount" :scene="scene" :busy="createPending" :contact-info="appStore.cachedPublicSettings?.contact_info"
-        @refresh="refreshJourney" @continue="focusSetup" />
 
       <p v-if="missingRequestedKey" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200" role="status">{{ t('quickConnect.startPage.keyMissing') }}</p>
-      <div v-if="createdKeyNotice" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary-200 bg-primary-50 p-4 text-sm text-primary-800 dark:border-primary-800 dark:bg-primary-950/30 dark:text-primary-200" role="status" data-testid="created-in-place">
-        <p>{{ t(scene === 'image' ? 'quickConnect.startPage.newImageKeyReady' : 'quickConnect.startPage.newKeyReady') }}</p>
-        <button type="button" class="btn btn-secondary btn-sm" @click="focusConnection">{{ t('quickConnect.startPage.continueSetup') }}</button>
+      <div v-if="createdKeyNotice && scene === 'image'" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary-200 bg-primary-50 p-4 text-sm text-primary-800 dark:border-primary-800 dark:bg-primary-950/30 dark:text-primary-200" role="status" data-testid="created-in-place">
+        <p>{{ t('quickConnect.startPage.newImageKeyReady') }}</p>
+        <button type="button" class="btn btn-secondary btn-sm" @click="focusImageConnection">{{ t('quickConnect.startPage.continueSetup') }}</button>
       </div>
 
       <div v-if="loading" class="card flex items-center justify-center gap-3 p-10" role="status"><LoadingSpinner /><span class="text-sm text-gray-600 dark:text-gray-300">{{ t('quickConnect.startPage.loading') }}</span></div>
@@ -48,7 +59,7 @@
       <section v-else-if="scene === 'code'" data-testid="developer-guide">
         <QuickConnectPanel :show="true" :api-key="initialKey?.key || ''" :key-name="initialKey?.name || ''" :base-url="baseUrl"
           :provider-name="appStore.siteName" :available-keys="keys" :initial-key-id="requestedKeyId" :platform="initialKey?.group?.platform" :creation-busy="createPending"
-          @manage-keys="router.push('/keys')" @retry="loadKeys" @key-ready="textKeyReady = $event">
+          @manage-keys="router.push('/keys')" @retry="loadKeys">
           <template #create-key="{ app }"><CreateConnectKey scene="text" :app="app" @created="handleCreatedKey" @refresh-keys="loadKeys" @busy="createPending = $event" /></template>
         </QuickConnectPanel>
       </section>
@@ -81,8 +92,6 @@
           <li class="flex gap-3"><span class="step-number">3</span><div class="min-w-0 flex-1 space-y-2"><h3 class="step-heading">{{ t('quickConnect.startPage.imageStep3') }}</h3><p class="text-sm leading-6 text-gray-600 dark:text-gray-300">{{ t('quickConnect.startPage.imageStep3Body') }}</p></div></li>
         </ol>
       </section>
-
-      <details class="text-sm text-gray-600 dark:text-gray-300"><summary class="cursor-pointer font-medium">{{ t('quickConnect.startPage.helpTitle') }}</summary><p class="mt-2 max-w-3xl leading-6">{{ t('quickConnect.startPage.helpBody') }}</p></details>
     </div>
   </AppLayout>
 </template>
@@ -96,9 +105,7 @@ import Icon from '@/components/icons/Icon.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import QuickConnectPanel from '@/components/keys/QuickConnectPanel.vue'
 import CreateConnectKey from '@/custom/vote-ai/quick-connect/CreateConnectKey.vue'
-import FirstUseJourney from '@/custom/vote-ai/quick-connect/FirstUseJourney.vue'
 import { useFundingReadiness } from '@/custom/vote-ai/quick-connect/useFundingReadiness'
-import { usageAPI } from '@/api/usage'
 import { keysAPI } from '@/api/keys'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -109,10 +116,12 @@ import type { ApiKey } from '@/types'
 const { t } = useI18n()
 const route = useRoute(), router = useRouter()
 const appStore = useAppStore(), authStore = useAuthStore()
-const { phase: fundingPhase, balance: availableBalance, loading: fundingLoading, onlineAvailable, canRedeem, subscriptionOnly, refresh: refreshFunding } = useFundingReadiness()
-const journeyRequestCount = ref<number | null>(null)
-let journeyRequestVersion = 0
-let disposed = false
+const { phase: fundingPhase, balance: availableBalance, loading: fundingLoading, onlineAvailable, canRedeem, refresh: refreshFunding } = useFundingReadiness()
+const formattedBalance = computed(() => {
+  const val = availableBalance.value
+  return typeof val === 'number' && Number.isFinite(val) ? `$${val.toFixed(2)}` : '$0.00'
+})
+
 const purposes = [{ id: 'code', icon: 'terminal' }, { id: 'image', icon: 'sparkles' }] as const
 const scene = ref<'code' | 'image'>(route.query.scene === 'image' ? 'image' : 'code')
 const keys = ref<ApiKey[]>([]), loading = ref(true), loadError = ref(false)
@@ -121,14 +130,12 @@ const justCreatedKeyId = ref<number | null>(null)
 const createImageKeyOpen = ref(false)
 const createPending = ref(false)
 const createdKeyNotice = ref(false)
-const textKeyReady = ref(false)
 const requestedKeyId = computed(() => justCreatedKeyId.value ?? parseConnectKeyId(route.query.key))
 const initialKey = computed(() => keys.value.find(key => key.id === requestedKeyId.value))
 const missingRequestedKey = computed(() => !loading.value && !loadError.value && requestedKeyId.value !== null && !initialKey.value)
 const baseUrl = computed(() => appStore.cachedPublicSettings?.api_base_url || window.location.origin)
 const imageKeys = computed(() => keys.value.filter(key => key.key?.trim() && supportsCanvasKind(key, 'image') && !unavailableReason(key)))
 const selectedImageKey = computed(() => imageKeys.value.find(key => key.id === selectedImageKeyId.value))
-const keyReady = computed(() => !loading.value && !loadError.value && (scene.value === 'image' ? !!selectedImageKey.value && !createImageKeyOpen.value : textKeyReady.value))
 const imageWorkbench = computed(() => findImageWorkbench(appStore.cachedPublicSettings?.custom_menu_items || [], window.location.origin))
 let controller: AbortController | undefined
 let requestVersion = 0
@@ -145,9 +152,6 @@ async function loadKeys() {
     const result = await readAllConnectKeys((page, signal) => keysAPI.list(page, 100, undefined, { signal }), current.signal)
     if (version === requestVersion) {
       keys.value = result
-      if (requestedKeyId.value !== null && result.some(item => item.id === requestedKeyId.value)) {
-        void focusConnection()
-      }
     }
   } catch {
     if (version === requestVersion && !current.signal.aborted) loadError.value = true
@@ -161,44 +165,24 @@ function selectScene(next: 'code' | 'image') {
   scene.value = next
   void router.replace({ query: { ...route.query, scene: next } })
 }
-async function focusConnection() {
+async function focusImageConnection() {
   await nextTick()
-  document.getElementById(scene.value === 'image' ? 'image-connect-title' : 'quick-connect-install-title')?.scrollIntoView?.({ behavior: 'auto', block: 'start' })
+  document.getElementById('image-connect-title')?.scrollIntoView?.({ behavior: 'auto', block: 'start' })
 }
-async function focusSetup() {
-  if (keyReady.value) return focusConnection()
-  await nextTick()
-  document.getElementById('connection-setup')?.scrollIntoView?.({ behavior: 'auto', block: 'start' })
-}
-async function loadJourneyUsage() {
-  const version = ++journeyRequestVersion
-  const userId = authStore.user?.id
-  journeyRequestCount.value = null
-  if (!authStore.token || !userId || authStore.isAdmin) return
-  try {
-    const stats = await usageAPI.getDashboardStats()
-    if (!disposed && version === journeyRequestVersion && authStore.user?.id === userId && authStore.token) journeyRequestCount.value = stats.total_requests
-  } catch { /* Unread usage is unknown; clicking an import button is never treated as completion. */ }
-}
-function refreshJourney() { void refreshFunding(); void loadJourneyUsage() }
 async function handleCreatedKey(key: ApiKey) {
-  // The creation component returns a user-owned key only after an explicit submit.
-  // Keep the key in memory; routes carry IDs only.
   keys.value = [key, ...keys.value.filter(item => item.id !== key.id)]
   justCreatedKeyId.value = key.id
   selectedImageKeyId.value = key.id
   createImageKeyOpen.value = false
   createdKeyNotice.value = true
   await router.replace({ query: { ...route.query, key: String(key.id), scene: scene.value } })
-  void focusConnection()
+  if (scene.value === 'image') void focusImageConnection()
 }
 watch(() => route.query.key, value => {
   if (parseConnectKeyId(value) !== justCreatedKeyId.value) justCreatedKeyId.value = null
 })
 watch(() => route.query.scene, value => { scene.value = value === 'image' ? 'image' : 'code' })
 watch([imageKeys, requestedKeyId], () => {
-  // Preserve explicit intent even if the key becomes unavailable. A different
-  // image group may have different output behavior and pricing.
   if (requestedKeyId.value !== null) {
     selectedImageKeyId.value = requestedKeyId.value
     return
@@ -208,11 +192,10 @@ watch([imageKeys, requestedKeyId], () => {
 watch([() => authStore.user?.id, () => Boolean(authStore.token)], () => {
   controller?.abort(); ++requestVersion; keys.value = []
   justCreatedKeyId.value = null; selectedImageKeyId.value = null; createdKeyNotice.value = false; createImageKeyOpen.value = false; createPending.value = false
-  journeyRequestCount.value = null; ++journeyRequestVersion
-  if (authStore.token) { void loadKeys(); void loadJourneyUsage() }
+  if (authStore.token) { void loadKeys() }
 })
-onMounted(() => { void appStore.fetchPublicSettings(); void loadKeys(); void loadJourneyUsage() })
-onBeforeUnmount(() => { disposed = true; ++journeyRequestVersion; ++requestVersion; controller?.abort(); keys.value = [] })
+onMounted(() => { void appStore.fetchPublicSettings(); void loadKeys() })
+onBeforeUnmount(() => { ++requestVersion; controller?.abort(); keys.value = [] })
 </script>
 
 <style scoped>
