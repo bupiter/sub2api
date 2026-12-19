@@ -138,10 +138,11 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 	if err != nil {
 		return nil, err
 	}
-	attestation, attestationCiphertext, err := s.prepareLiveAttestation(ctx)
-	if err != nil {
-		return nil, err
-	}
+	var (
+		attestation           string
+		attestationCiphertext string
+		attestationReady      bool
+	)
 
 	excluded := make(map[int64]struct{})
 	// Live 按通话时长计费，不属于 token 利润门的语义范围：显式豁免，避免
@@ -176,6 +177,17 @@ func (s *OpenAIGatewayService) CreateLiveCall(
 		}
 
 		account := selection.Account
+		if !account.IsOpenAICodexLiveRelayEnabled() && !attestationReady {
+			var attErr error
+			attestation, attestationCiphertext, attErr = s.prepareLiveAttestation(ctx)
+			if attErr != nil {
+				if selection.ReleaseFunc != nil {
+					selection.ReleaseFunc()
+				}
+				return nil, attErr
+			}
+			attestationReady = true
+		}
 		if modErr := checkAccountModerationHook(ctx, account.ID); modErr != nil {
 			if selection.ReleaseFunc != nil {
 				selection.ReleaseFunc()
@@ -285,8 +297,13 @@ func (s *OpenAIGatewayService) createUpstreamLiveCall(
 	if err != nil {
 		return nil, err
 	}
+	callsURL, err := resolveLiveCallsURL(account)
+	if err != nil {
+		logLiveCreateStageFailure(ctx, account.ID, "calls_url", err)
+		return nil, err
+	}
 	reqCtx := WithHTTPUpstreamRedirectsDisabled(WithHTTPUpstreamProfile(ctx, HTTPUpstreamProfileOpenAI))
-	upstreamReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, chatGPTLiveCallsURL, bytes.NewReader(body))
+	upstreamReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, callsURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -300,14 +317,18 @@ func (s *OpenAIGatewayService) createUpstreamLiveCall(
 			upstreamReq.Header.Add(key, value)
 		}
 	}
-	upstreamReq.Host = "chatgpt.com"
-	if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, upstreamReq.Header, account); err != nil {
-		logLiveCreateStageFailure(ctx, account.ID, "account_headers", err)
-		return nil, err
+	if !account.IsOpenAICodexLiveRelayEnabled() {
+		upstreamReq.Host = "chatgpt.com"
+		if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, upstreamReq.Header, account); err != nil {
+			logLiveCreateStageFailure(ctx, account.ID, "account_headers", err)
+			return nil, err
+		}
+		if strings.TrimSpace(attestation) != "" {
+			upstreamReq.Header.Set(liveAttestationHeader, attestation)
+		}
 	}
 	upstreamReq.Header.Set("Content-Type", "application/json")
 	upstreamReq.Header.Set("Accept", "application/sdp")
-	upstreamReq.Header.Set(liveAttestationHeader, attestation)
 	applyLiveUpstreamIdentityHeaders(upstreamReq.Header)
 
 	resp, err := s.doOpenAIUpstream(upstreamReq, resolveAccountProxyURL(account), account)
@@ -399,10 +420,55 @@ func liveCallIDFromLocation(location string) (string, error) {
 		return "", fmt.Errorf("parse live Location: %w", err)
 	}
 	callID := strings.TrimSpace(path.Base(strings.TrimSuffix(parsed.Path, "/")))
-	if callID == "" || callID == "." || callID == "codex" {
+	if callID == "" || callID == "." || callID == "codex" || callID == "calls" {
 		return "", errors.New("live upstream Location has no call id")
 	}
 	return callID, nil
+}
+
+func resolveLiveCallsURL(account *Account) (string, error) {
+	if account == nil || !account.IsOpenAICodexLiveRelayEnabled() {
+		return chatGPTLiveCallsURL, nil
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(account.GetBaseURL()), "/")
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", errors.New("invalid live relay base_url")
+	}
+	cleanPath := strings.TrimRight(parsed.Path, "/")
+	if !strings.HasSuffix(cleanPath, "/v1") {
+		cleanPath += "/v1"
+	}
+	parsed.Path = cleanPath + "/codex/realtime/calls"
+	parsed.RawQuery = "intent=quicksilver&architecture=avas"
+	return parsed.String(), nil
+}
+
+func resolveLiveSidebandURL(account *Account, callID string) (string, error) {
+	if account == nil || !account.IsOpenAICodexLiveRelayEnabled() {
+		return strings.TrimRight(chatGPTLiveSidebandBaseURL, "/") + "/" + url.PathEscape(callID), nil
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(account.GetBaseURL()), "/")
+	parsed, err := url.Parse(baseURL)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", errors.New("invalid live relay base_url")
+	}
+	switch strings.ToLower(parsed.Scheme) {
+	case "https":
+		parsed.Scheme = "wss"
+	case "http":
+		parsed.Scheme = "ws"
+	case "ws", "wss":
+	default:
+		return "", fmt.Errorf("unsupported live relay scheme %q", parsed.Scheme)
+	}
+	cleanPath := strings.TrimRight(parsed.Path, "/")
+	if !strings.HasSuffix(cleanPath, "/v1") {
+		cleanPath += "/v1"
+	}
+	parsed.Path = cleanPath + "/codex/realtime/calls/" + url.PathEscape(callID) + "/sideband"
+	parsed.RawQuery = ""
+	return parsed.String(), nil
 }
 
 func applyLiveUpstreamIdentityHeaders(headers http.Header) {
@@ -432,14 +498,16 @@ func (s *OpenAIGatewayService) liveSidebandHeaders(
 	if err != nil {
 		return nil, err
 	}
-	if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, headers, account); err != nil {
-		return nil, err
+	if !account.IsOpenAICodexLiveRelayEnabled() {
+		if err := resolveAndSetOpenAIChatGPTAccountHeaders(ctx, s.accountRepo, headers, account); err != nil {
+			return nil, err
+		}
+		attestation, err := s.decryptLiveAttestation(record)
+		if err != nil {
+			return nil, err
+		}
+		headers.Set(liveAttestationHeader, attestation)
 	}
-	attestation, err := s.decryptLiveAttestation(record)
-	if err != nil {
-		return nil, err
-	}
-	headers.Set(liveAttestationHeader, attestation)
 	applyLiveUpstreamIdentityHeaders(headers)
 	return headers, nil
 }
@@ -456,7 +524,10 @@ func (s *OpenAIGatewayService) dialLiveSideband(ctx context.Context, record *Liv
 	if err != nil {
 		return nil, err
 	}
-	target := strings.TrimRight(chatGPTLiveSidebandBaseURL, "/") + "/" + url.PathEscape(record.CallID)
+	target, err := resolveLiveSidebandURL(account, record.CallID)
+	if err != nil {
+		return nil, err
+	}
 	conn, status, _, err := s.getOpenAIWSPassthroughDialer().Dial(ctx, target, headers, resolveAccountProxyURL(account))
 	if err != nil {
 		return nil, fmt.Errorf("dial live sideband (status %d): %w", status, err)

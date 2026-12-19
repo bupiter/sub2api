@@ -1665,6 +1665,19 @@ func (a *Account) IsOpenAIApiKey() bool {
 	return a.IsOpenAI() && a.Type == AccountTypeAPIKey
 }
 
+const openAICodexLiveRelayExtraKey = "codex_live_relay"
+
+// IsOpenAICodexLiveRelayEnabled returns true when an OpenAI API key account
+// with a custom upstream base_url (e.g. vm2api) explicitly opts in to relay
+// Codex Live / Realtime calls.
+func (a *Account) IsOpenAICodexLiveRelayEnabled() bool {
+	return a != nil &&
+		a.Platform == PlatformOpenAI &&
+		a.Type == AccountTypeAPIKey &&
+		strings.TrimSpace(a.GetBaseURL()) != "" &&
+		a.getExtraBool(openAICodexLiveRelayExtraKey)
+}
+
 // GetOpenAIBaseURL 解析 OpenAI 协议族账号的上游 base_url。
 // 适用 openai、国产 OpenAI 兼容供应商（kimi/zhipu/deepseek）、OpenCode Go 与
 // Ollama Cloud；grok 走 GetGrokBaseURL，此处对 grok 返回 "" 以保持原有行为。
@@ -2118,10 +2131,11 @@ func (a *Account) SupportsOpenAIEndpointCapability(capability OpenAIEndpointCapa
 	switch capability {
 	case OpenAIEndpointCapabilityChatCompletions:
 	case OpenAIEndpointCapabilityLive:
-		return a.Platform == PlatformOpenAI &&
+		return (a.Platform == PlatformOpenAI &&
 			a.Type == AccountTypeOAuth &&
 			!a.IsOpenAIPersonalAccessToken() &&
-			!a.IsOpenAIAgentIdentity()
+			!a.IsOpenAIAgentIdentity()) ||
+			a.IsOpenAICodexLiveRelayEnabled()
 	case OpenAIEndpointCapabilityResponses:
 		// Responses 支持状态由 accounts.extra 的自动探测标记决定，而非
 		// credentials 能力集。已探测确认不支持 /v1/responses 的 APIKey 上游

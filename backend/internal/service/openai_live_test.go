@@ -232,6 +232,58 @@ func TestLiveCallIDFromLocation(t *testing.T) {
 	callID, err = liveCallIDFromLocation("/backend-api/codex/call_456")
 	require.NoError(t, err)
 	require.Equal(t, "call_456", callID)
+
+	callID, err = liveCallIDFromLocation("/v1/codex/realtime/calls/call_789")
+	require.NoError(t, err)
+	require.Equal(t, "call_789", callID)
+}
+
+func TestLiveRelayAPIKeyCapabilityAndURLs(t *testing.T) {
+	disabled := &Account{
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeAPIKey,
+		Credentials: map[string]any{"base_url": "http://vm2api-rn-bridge:8080/v1", "api_key": "sk-test"},
+	}
+	require.False(t, disabled.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityLive))
+
+	enabled := &Account{
+		ID:          630,
+		Platform:    PlatformOpenAI,
+		Type:        AccountTypeAPIKey,
+		Concurrency: 2,
+		Credentials: map[string]any{"base_url": "http://vm2api-rn-bridge:8080/v1", "api_key": "sk-test"},
+		Extra:       map[string]any{openAICodexLiveRelayExtraKey: true},
+	}
+	require.True(t, enabled.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityLive))
+
+	callsURL, err := resolveLiveCallsURL(enabled)
+	require.NoError(t, err)
+	require.Equal(t, "http://vm2api-rn-bridge:8080/v1/codex/realtime/calls?intent=quicksilver&architecture=avas", callsURL)
+
+	sidebandURL, err := resolveLiveSidebandURL(enabled, "call_abc")
+	require.NoError(t, err)
+	require.Equal(t, "ws://vm2api-rn-bridge:8080/v1/codex/realtime/calls/call_abc/sideband", sidebandURL)
+
+	upstream := &liveHTTPUpstreamStub{}
+	service := &OpenAIGatewayService{
+		cfg:          &config.Config{},
+		httpUpstream: upstream,
+	}
+	created, err := service.createUpstreamLiveCall(context.Background(), enabled, &LiveCallRequest{
+		SDP:     "v=offer\r\n",
+		Session: json.RawMessage(`{"model":"gpt-live"}`),
+	}, "")
+	require.NoError(t, err)
+	require.Equal(t, "call_test", created.CallID)
+	require.Equal(t, "http://vm2api-rn-bridge:8080/v1/codex/realtime/calls?intent=quicksilver&architecture=avas", upstream.request.URL.String())
+	require.Equal(t, "vm2api-rn-bridge:8080", upstream.request.Host)
+	require.Equal(t, "Bearer sk-test", upstream.request.Header.Get("Authorization"))
+	require.Empty(t, upstream.request.Header.Get(liveAttestationHeader))
+
+	headers, err := service.liveSidebandHeaders(context.Background(), enabled, &LiveCallRecord{CallID: "call_test"})
+	require.NoError(t, err)
+	require.Equal(t, "Bearer sk-test", headers.Get("Authorization"))
+	require.Empty(t, headers.Get(liveAttestationHeader))
 }
 
 func TestRequestTypeLive(t *testing.T) {
